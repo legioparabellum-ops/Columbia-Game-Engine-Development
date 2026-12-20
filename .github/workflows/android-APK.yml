@@ -1,11 +1,10 @@
-
 name: Columbia Android APK
 
 on:
   workflow_dispatch:
   push:
     paths:
-      - '**/*.zip'
+      - 'Columbia_Engine_0.2.14_GitHub_Source.zip'
       - '.github/workflows/android-apk.yml'
 
 permissions:
@@ -15,7 +14,6 @@ jobs:
   build-android-apk:
     name: Build and sign Android ARM64 APK
     runs-on: ubuntu-latest
-
     steps:
       - name: Check out repository
         uses: actions/checkout@v5
@@ -25,53 +23,18 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Locate and extract Columbia source
+      - name: Locate and extract Columbia source archive
         shell: bash
         run: |
           set -euo pipefail
+          ARCHIVE="${GITHUB_WORKSPACE}/Columbia_Engine_0.2.14_GitHub_Source.zip"
+          test -f "$ARCHIVE" || { echo "Source archive not found: $ARCHIVE"; exit 1; }
           mkdir -p "$RUNNER_TEMP/columbia-source"
-          ROOT=""
-
-          DIRECT_MANIFEST=$(find "$GITHUB_WORKSPACE" -path '*/.git' -prune -o -type f -path '*/crates/columbia-app/Cargo.toml' -print -quit)
-
-          if [ -n "$DIRECT_MANIFEST" ]; then
-            ROOT="$(dirname "$(dirname "$(dirname "$DIRECT_MANIFEST")")")"
-          else
-            while IFS= read -r -d '' ARCHIVE; do
-              ENTRY=$(unzip -Z1 "$ARCHIVE" 2>/dev/null | grep -m1 -E '(^|/)crates/columbia-app/Cargo.toml$' || true)
-
-              if [ -n "$ENTRY" ]; then
-                DEST="$RUNNER_TEMP/columbia-source/$(basename "$ARCHIVE" .zip)"
-                mkdir -p "$DEST"
-                unzip -q "$ARCHIVE" -d "$DEST"
-                PREFIX="${ENTRY%crates/columbia-app/Cargo.toml}"
-                PREFIX="${PREFIX%/}"
-
-                if [ -n "$PREFIX" ]; then
-                  ROOT="$DEST/$PREFIX"
-                else
-                  ROOT="$DEST"
-                fi
-
-                if [ -f "$ROOT/crates/columbia-app/Cargo.toml" ]; then
-                  echo "Selected source archive: $ARCHIVE"
-                  break
-                fi
-                ROOT=""
-              fi
-            done < <(find "$GITHUB_WORKSPACE" -path '*/.git' -prune -o -type f -iname '*.zip' -print0)
-          fi
-
-          if [ -z "$ROOT" ] || [ ! -f "$ROOT/crates/columbia-app/Cargo.toml" ]; then
-            echo "ERROR: Could not find Columbia source."
-            echo "The repository must contain a Columbia source folder or ZIP containing crates/columbia-app/Cargo.toml."
-            echo "Repository files:"
-            find "$GITHUB_WORKSPACE" -path '*/.git' -prune -o -maxdepth 5 -type f -print | sort | head -200
-            exit 1
-          fi
-
+          unzip -q "$ARCHIVE" -d "$RUNNER_TEMP/columbia-source"
+          ROOT=$(find "$RUNNER_TEMP/columbia-source" -mindepth 1 -maxdepth 3 -type f -path '*/Cargo.toml' -print | while read -r f; do d=$(dirname "$f"); if [ -f "$d/crates/columbia-app/Cargo.toml" ]; then echo "$d"; break; fi; done)
+          test -n "$ROOT" || { echo "Could not locate Columbia workspace in source ZIP"; exit 1; }
           echo "COLUMBIA_ROOT=$ROOT" >> "$GITHUB_ENV"
-          echo "Using Columbia source at: $ROOT"
+          echo "Using Columbia source at $ROOT"
 
       - name: Install Rust and Android target
         uses: dtolnay/rust-toolchain@stable
@@ -105,7 +68,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${COLUMBIA_KEYSTORE_BASE64:-}" ]; then
-            echo "Missing GitHub secret COLUMBIA_KEYSTORE_BASE64."
+            echo "Missing GitHub secret COLUMBIA_KEYSTORE_BASE64. Add the two signing secrets described in the setup guide."
             exit 1
           fi
           mkdir -p "$RUNNER_TEMP/columbia-signing"
@@ -121,7 +84,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${CARGO_APK_RELEASE_KEYSTORE_PASSWORD:-}" ]; then
-            echo "Missing GitHub secret COLUMBIA_KEYSTORE_PASSWORD."
+            echo "Missing GitHub secret COLUMBIA_KEYSTORE_PASSWORD. Add the signing secrets described in the setup guide."
             exit 1
           fi
           export CARGO_APK_RELEASE_KEYSTORE="$COLUMBIA_KEYSTORE_PATH"
@@ -132,8 +95,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          APK=$(find "$COLUMBIA_ROOT/target" -type f -name '*.apk' -print -quit)
-          test -n "$APK" || { echo "APK output not found"; exit 1; }
+          # cargo-apk2 may leave an intermediate *-unaligned.apk beside the
+          # final aligned and signed APK. Never select that intermediate file.
+          APK=$(find "$COLUMBIA_ROOT/target" -type f -name '*.apk' ! -name '*-unaligned.apk' ! -name '*unaligned*.apk' -print | sort | tail -n1)
+          test -n "$APK" || { echo "Final aligned APK output not found"; find "$COLUMBIA_ROOT/target" -type f -name '*.apk' -print; exit 1; }
+          case "$APK" in *-unaligned.apk|*unaligned*.apk) echo "Refusing to verify intermediate unaligned APK: $APK"; exit 1;; esac
+          echo "Verifying final APK: $APK"
           unzip -t "$APK"
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner -print | sort -V | tail -n1)
           test -x "$APKSIGNER"
@@ -148,3 +115,4 @@ jobs:
           path: ${{ runner.temp }}/columbia-output/Columbia-Studio-Android-0.2.14-arm64.apk
           if-no-files-found: error
           retention-days: 14
+
