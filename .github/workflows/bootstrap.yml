@@ -1,0 +1,99 @@
+name: Columbia Engine - Windows Cloud Build
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'Columbia_Engine_0.2.14_GitHub_Source.zip'
+      - '.github/workflows/bootstrap.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  windows-build:
+    name: Unpack, validate, test and build Columbia
+    runs-on: windows-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Confirm source archive exists
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:GITHUB_WORKSPACE 'Columbia_Engine_0.2.14_GitHub_Source.zip'
+          if (-not (Test-Path -LiteralPath $archive -PathType Leaf)) {
+            Write-Error "Source archive not found: $archive"
+            Write-Host 'Files in repository root:'
+            Get-ChildItem -Force | Select-Object Name, Length
+            exit 1
+          }
+          Write-Host "Found source archive: $archive"
+
+      - name: Extract Columbia source
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:GITHUB_WORKSPACE 'Columbia_Engine_0.2.14_GitHub_Source.zip'
+          $destination = Join-Path $env:GITHUB_WORKSPACE 'source'
+          if (Test-Path -LiteralPath $destination) {
+            Remove-Item -LiteralPath $destination -Recurse -Force
+          }
+          New-Item -ItemType Directory -Path $destination | Out-Null
+          Expand-Archive -LiteralPath $archive -DestinationPath $destination -Force
+          $project = Join-Path $destination 'Columbia_Engine_0.2.14'
+          if (-not (Test-Path -LiteralPath (Join-Path $project 'Cargo.toml') -PathType Leaf)) {
+            Write-Error 'Expected source/Columbia_Engine_0.2.14/Cargo.toml was not found.'
+            Write-Host 'Extracted files:'
+            Get-ChildItem -LiteralPath $destination -Force | Select-Object Name
+            exit 1
+          }
+          "COLUMBIA_PROJECT=$project" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Columbia project located at: $project"
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+          components: rustfmt
+
+      - name: Show toolchain versions
+        shell: pwsh
+        run: |
+          rustc --version
+          cargo --version
+
+      - name: Format Rust workspace
+        shell: pwsh
+        working-directory: source/Columbia_Engine_0.2.14
+        run: cargo fmt --all
+
+      - name: Verify formatting
+        shell: pwsh
+        working-directory: source/Columbia_Engine_0.2.14
+        run: cargo fmt --all -- --check
+
+      - name: Compile all workspace crates
+        shell: pwsh
+        working-directory: source/Columbia_Engine_0.2.14
+        run: cargo check --workspace
+
+      - name: Run automated tests
+        shell: pwsh
+        working-directory: source/Columbia_Engine_0.2.14
+        run: cargo test --workspace
+
+      - name: Build Windows release binaries
+        shell: pwsh
+        working-directory: source/Columbia_Engine_0.2.14
+        run: cargo build --workspace --release
+
+      - name: Upload Windows build artifacts
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Columbia-Engine-0.2.14-Windows-Build
+          path: source/Columbia_Engine_0.2.14/target/release/
+          if-no-files-found: error
+          retention-days: 14
