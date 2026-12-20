@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - '**/Columbia_Engine_0.2.14_GitHub_Source*.zip'
+      - '**/Columbia_Engine_0.2.15_GitHub_Source*.zip'
       - '.github/workflows/android-apk.yml'
 
 permissions:
@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   build-android-apk:
-    name: Build and sign Android ARM64 APK
+    name: Build and sign Android ARM64 APK (API 36)
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -27,24 +27,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # Accept both the canonical archive name and timestamped copies,
-          # wherever they are stored inside the checked-out repository.
-          mapfile -t ARCHIVES < <(find "$GITHUB_WORKSPACE" -type f \
-            -name 'Columbia_Engine_0.2.14_GitHub_Source*.zip' \
-            -not -path '*/.git/*' -print | sort -V)
-          if [ "${#ARCHIVES[@]}" -eq 0 ]; then
-            echo "No Columbia 0.2.14 source archive was found in the checkout."
-            echo "Expected a file matching: Columbia_Engine_0.2.14_GitHub_Source*.zip"
-            echo "ZIP files visible in the checkout:"
-            find "$GITHUB_WORKSPACE" -type f -iname '*.zip' -not -path '*/.git/*' -print || true
-            echo "Repository root: $GITHUB_WORKSPACE"
+          mapfile -t MATCHES < <(find "$GITHUB_WORKSPACE" -type f -name 'Columbia_Engine_0.2.15_GitHub_Source*.zip' -print | sort)
+          if [ "${#MATCHES[@]}" -eq 0 ]; then
+            echo "No Columbia 0.2.15 source archive found in checkout."
+            echo "ZIP files visible in checkout:"
+            find "$GITHUB_WORKSPACE" -type f -iname '*.zip' -print || true
             exit 1
           fi
-          # Version-sort filenames so a timestamped latest copy wins over
-          # an older canonical or timestamped copy. The final entry is used.
-          ARCHIVE="${ARCHIVES[${#ARCHIVES[@]}-1]}"
-          echo "Found ${#ARCHIVES[@]} matching Columbia source archive(s):"
-          printf '  %s\n' "${ARCHIVES[@]}"
+          printf 'Matching source archives:\n'; printf ' - %s\n' "${MATCHES[@]}"
+          ARCHIVE="${MATCHES[-1]}"
           echo "Selected source archive: $ARCHIVE"
           mkdir -p "$RUNNER_TEMP/columbia-source"
           unzip -q "$ARCHIVE" -d "$RUNNER_TEMP/columbia-source"
@@ -61,12 +52,12 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Install Android SDK platform and NDK
+      - name: Install Android 16 SDK and NDK
         shell: bash
         run: |
           set -euo pipefail
-          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
 
       - name: Validate Columbia source package
         shell: bash
@@ -74,9 +65,11 @@ jobs:
           set -euo pipefail
           cd "$COLUMBIA_ROOT"
           python scripts/validate_package.py
+          grep -q 'target_sdk_version = 36' crates/columbia-app/Cargo.toml
+          grep -q 'android:targetSdkVersion="36"' android/AndroidManifest.xml
 
       - name: Install cargo-apk2
-        run: cargo install cargo-apk2 --version 1.5.0 --locked
+        run: cargo install cargo-apk2 --version 1.6.0 --locked
 
       - name: Prepare protected development signing key
         shell: bash
@@ -85,7 +78,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${COLUMBIA_KEYSTORE_BASE64:-}" ]; then
-            echo "Missing GitHub secret COLUMBIA_KEYSTORE_BASE64. Add the two signing secrets described in the setup guide."
+            echo "Missing GitHub secret COLUMBIA_KEYSTORE_BASE64."
             exit 1
           fi
           mkdir -p "$RUNNER_TEMP/columbia-signing"
@@ -101,34 +94,37 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${CARGO_APK_RELEASE_KEYSTORE_PASSWORD:-}" ]; then
-            echo "Missing GitHub secret COLUMBIA_KEYSTORE_PASSWORD. Add the signing secrets described in the setup guide."
+            echo "Missing GitHub secret COLUMBIA_KEYSTORE_PASSWORD."
             exit 1
           fi
           export CARGO_APK_RELEASE_KEYSTORE="$COLUMBIA_KEYSTORE_PATH"
           cd "$COLUMBIA_ROOT"
           cargo apk2 build -p columbia-app --target aarch64-linux-android --lib --release
 
-      - name: Verify APK package and signature
+      - name: Verify APK package, target API, and signature
         shell: bash
         run: |
           set -euo pipefail
-          # cargo-apk2 may leave an intermediate *-unaligned.apk beside the
-          # final aligned and signed APK. Never select that intermediate file.
           APK=$(find "$COLUMBIA_ROOT/target" -type f -name '*.apk' ! -name '*-unaligned.apk' ! -name '*unaligned*.apk' -print | sort | tail -n1)
           test -n "$APK" || { echo "Final aligned APK output not found"; find "$COLUMBIA_ROOT/target" -type f -name '*.apk' -print; exit 1; }
-          case "$APK" in *-unaligned.apk|*unaligned*.apk) echo "Refusing to verify intermediate unaligned APK: $APK"; exit 1;; esac
           echo "Verifying final APK: $APK"
           unzip -t "$APK"
-          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner -print | sort -V | tail -n1)
+          AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
+          test -x "$AAPT"
+          BADGING=$("$AAPT" dump badging "$APK")
+          printf '%s\n' "$BADGING"
+          printf '%s\n' "$BADGING" | grep -q "targetSdkVersion:'36'" || { echo "APK does not declare target API 36"; exit 1; }
+          printf '%s\n' "$BADGING" | grep -q "application-label:'Columbia Studio'" || { echo "APK launcher label is not Columbia Studio"; exit 1; }
+          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
           test -x "$APKSIGNER"
           "$APKSIGNER" verify --verbose "$APK"
           mkdir -p "$RUNNER_TEMP/columbia-output"
-          cp "$APK" "$RUNNER_TEMP/columbia-output/Columbia-Studio-Android-0.2.14-arm64.apk"
+          cp "$APK" "$RUNNER_TEMP/columbia-output/Columbia-Studio-Android-0.2.15-arm64.apk"
 
       - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
-          name: Columbia-Studio-Android-0.2.14-arm64
-          path: ${{ runner.temp }}/columbia-output/Columbia-Studio-Android-0.2.14-arm64.apk
+          name: Columbia-Studio-Android-0.2.15-arm64
+          path: ${{ runner.temp }}/columbia-output/Columbia-Studio-Android-0.2.15-arm64.apk
           if-no-files-found: error
           retention-days: 14
