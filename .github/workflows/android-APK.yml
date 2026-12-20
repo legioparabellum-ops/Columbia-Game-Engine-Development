@@ -91,6 +91,7 @@ jobs:
           cargo fmt --all -- --check
 
       - name: Install cargo-apk2
+        shell: bash
         run: cargo install cargo-apk2 --version 1.6.0 --locked
 
       - name: Prepare protected signing key
@@ -132,7 +133,6 @@ jobs:
         env:
           CARGO_APK_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.COLUMBIA_KEYSTORE_PASSWORD }}
           RUST_BACKTRACE: full
-          CARGO_TERM_VERBOSE: 'true'
         run: |
           set -o pipefail
           if [ -z "${CARGO_APK_RELEASE_KEYSTORE_PASSWORD:-}" ]; then
@@ -141,7 +141,7 @@ jobs:
           fi
           export CARGO_APK_RELEASE_KEYSTORE="$COLUMBIA_KEYSTORE_PATH"
           cd "$COLUMBIA_ROOT"
-          cargo apk2 build -p columbia-app --target aarch64-linux-android --lib --release -vv 2>&1 | tee "$COLUMBIA_DIAGNOSTICS/apk-build.log"
+          cargo apk2 build -p columbia-app --target aarch64-linux-android --lib --release 2>&1 | tee "$COLUMBIA_DIAGNOSTICS/apk-build.log"
 
       - name: Verify APK package and signature
         shell: bash
@@ -151,6 +151,7 @@ jobs:
           test -n "$APK"
           unzip -t "$APK" 2>&1 | tee "$COLUMBIA_DIAGNOSTICS/apk-zip-verification.log"
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner -print | sort -V | tail -n1)
+          test -n "$APKSIGNER"
           "$APKSIGNER" verify --verbose "$APK" 2>&1 | tee "$COLUMBIA_DIAGNOSTICS/apk-signature-verification.log"
           mkdir -p "$RUNNER_TEMP/columbia-output"
           cp "$APK" "$RUNNER_TEMP/columbia-output/Columbia-Studio-Android-0.2.20-arm64.apk"
