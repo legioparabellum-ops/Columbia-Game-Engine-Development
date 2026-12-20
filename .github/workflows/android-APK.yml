@@ -1,167 +1,81 @@
-name: Columbia Android APK (0.2.16)
-
-on:
-  workflow_dispatch:
-  push:
-    paths:
-      - 'Columbia_Engine_0.2.14_GitHub_Source*.zip'
-      - '.github/workflows/android-apk.yml'
-
-permissions:
-  contents: read
-
-jobs:
-  build-android-apk:
-    name: Build and verify signed Android APK
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Locate authoritative source archive
-        id: archive
-        shell: bash
-        run: |
-          set -euo pipefail
-          # GitHub's mobile upload flow may append a timestamp in parentheses,
-          # e.g. Columbia_Engine_0.2.14_GitHub_Source(20261220-202029).zip.
-          # Accept that suffix without changing the required internal folder.
-          archive_pattern='^Columbia_Engine_0\.2\.14_GitHub_Source(\([0-9]{8}-[0-9]{6}\))?\.zip$'
-
-          mapfile -t matches < <(
-            find . -type f -not -path './.git/*' -print0 |
-              while IFS= read -r -d '' file; do
-                base="${file##*/}"
-                if [[ "$base" =~ $archive_pattern ]]; then
-                  printf '%s\n' "$file"
-                fi
-              done | sort
-          )
-
-          if [[ ${#matches[@]} -eq 0 ]]; then
-            echo "Required Columbia 0.2.14 source archive not found in the checked-out repository." >&2
-            echo "Accepted filename: Columbia_Engine_0.2.14_GitHub_Source.zip" >&2
-            echo "Also accepted: Columbia_Engine_0.2.14_GitHub_Source(YYYYMMDD-HHMMSS).zip" >&2
-            echo "Repository root contents:" >&2
-            ls -la >&2
-            exit 1
-          fi
-
-          if [[ ${#matches[@]} -gt 1 ]]; then
-            echo "More than one matching Columbia source archive was found. Keep exactly one authoritative copy:" >&2
-            printf '  %s\n' "${matches[@]}" >&2
-            exit 1
-          fi
-
-          archive_path="${matches[0]}"
-          echo "Using authoritative source archive: $archive_path"
-          echo "path=$archive_path" >> "$GITHUB_OUTPUT"
-
-      - name: Extract source and verify package identity
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/columbia-source"
-          unzip -q "${{ steps.archive.outputs.path }}" -d "$RUNNER_TEMP/columbia-source"
-          source_root="$RUNNER_TEMP/columbia-source/Columbia_Engine_0.2.14"
-          test -d "$source_root"
-          test -f "$source_root/Cargo.toml"
-          test -f "$source_root/scripts/validate_package.py"
-          echo "COLUMBIA_SOURCE_ROOT=$source_root" >> "$GITHUB_ENV"
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-
-      - name: Set up Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-linux-android
-
-      - name: Set up Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
-
-      - name: Install Android SDK platform, build tools, and NDK
-        shell: bash
-        run: |
-          set -euo pipefail
-          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018"
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
-
-      - name: Validate Columbia source package
-        working-directory: ${{ runner.temp }}/columbia-source/Columbia_Engine_0.2.14
-        run: python scripts/validate_package.py
-
-      - name: Install cargo-apk2
-        run: cargo install cargo-apk2 --version 1.5.0 --locked
-
-      - name: Configure Android release signing
-        shell: bash
-        env:
-          COLUMBIA_KEYSTORE_BASE64: ${{ secrets.COLUMBIA_KEYSTORE_BASE64 }}
-          COLUMBIA_KEYSTORE_PASSWORD: ${{ secrets.COLUMBIA_KEYSTORE_PASSWORD }}
-        run: |
-          set -euo pipefail
-          if [[ -z "${COLUMBIA_KEYSTORE_BASE64:-}" || -z "${COLUMBIA_KEYSTORE_PASSWORD:-}" ]]; then
-            echo "Missing required GitHub secrets: COLUMBIA_KEYSTORE_BASE64 and/or COLUMBIA_KEYSTORE_PASSWORD." >&2
-            exit 1
-          fi
-          keystore="$RUNNER_TEMP/columbia-release.keystore"
-          printf '%s' "$COLUMBIA_KEYSTORE_BASE64" | base64 --decode > "$keystore"
-          test -s "$keystore"
-          echo "CARGO_APK_RELEASE_KEYSTORE=$keystore" >> "$GITHUB_ENV"
-          echo "CARGO_APK_RELEASE_KEYSTORE_PASSWORD=$COLUMBIA_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
-
-      - name: Build Columbia Android ARM64 APK
-        working-directory: ${{ runner.temp }}/columbia-source/Columbia_Engine_0.2.14
-        run: cargo apk2 build -p columbia-app --target aarch64-linux-android --lib --release
-
-      - name: Verify signed APK and prepare release artifact
-        id: apk
-        shell: bash
-        run: |
-          set -euo pipefail
-          apksigner="$ANDROID_HOME/build-tools/36.0.0/apksigner"
-          if [[ ! -x "$apksigner" ]]; then
-            echo "apksigner was not found at $apksigner" >&2
-            exit 1
-          fi
-
-          source_root="$COLUMBIA_SOURCE_ROOT"
-          output="$RUNNER_TEMP/columbia-android-apk"
-          mkdir -p "$output"
-          verified=""
-
-          while IFS= read -r -d '' candidate; do
-            if "$apksigner" verify --verbose "$candidate" >/dev/null 2>&1; then
-              verified="$candidate"
-              break
-            fi
-          done < <(find "$source_root/target" -type f -name '*.apk' ! -iname '*unaligned*' -print0)
-
-          if [[ -z "$verified" ]]; then
-            echo "No signed, verifiable APK was produced. Refusing to publish an unaligned or unsigned intermediate." >&2
-            find "$source_root/target" -type f -name '*.apk' -print >&2 || true
-            exit 1
-          fi
-
-          cp "$verified" "$output/Columbia_Engine_0.2.16-android-arm64.apk"
-          "$apksigner" verify --verbose "$output/Columbia_Engine_0.2.16-android-arm64.apk"
-          echo "path=$output/Columbia_Engine_0.2.16-android-arm64.apk" >> "$GITHUB_OUTPUT"
-
-      - name: Upload verified Android APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: Columbia_Engine_0.2.16_Android_ARM64_APK
-          path: ${{ steps.apk.outputs.path }}
-          if-no-files-found: error
-          retention-days: 30
+Skip to content
+legioparabellum-ops
+Columbia-Game-Engine-Development
+Repository navigation
+Code
+Issues
+Pull requests
+Actions
+Columbia Android APK (0.2.16)
+Add files via upload #30
+Build and verify signed Android APK
+failed 14 seconds ago in 2m 35s
+2s
+0s
+0s
+0s
+1s
+4s
+0s
+6s
+26s
+0s
+33s
+0s
+1m 19s
+   Compiling dpi v0.1.2
+   Compiling type-map v0.5.1
+   Compiling webbrowser v1.2.8
+   Compiling columbia-core v0.2.16 (/home/runner/work/_temp/columbia-source/Columbia_Engine_0.2.14/crates/columbia-core)
+   Compiling columbia-studio v0.2.16 (/home/runner/work/_temp/columbia-source/Columbia_Engine_0.2.14/crates/columbia-studio)
+   Compiling egui-wgpu v0.31.1
+warning: falling back to `f32` as the trait bound `f32: From<f64>` is not satisfied
+   --> crates/columbia-studio/src/lib.rs:191:91
+    |
+191 | ...                   painter.line_segment([gizmo.center, *axis], egui::Stroke::new(3.0, color));
+    |                                                                                     ^^^ help: explicitly specify the type as `f32`: `3.0_f32`
+    |
+    = warning: this was previously accepted by the compiler but is being phased out; it will become a hard error in a future release!
+    = note: for more information, see issue #154024 <https://github.com/rust-lang/rust/issues/154024>
+    = note: `#[warn(float_literal_f32_fallback)]` (part of `#[warn(future_incompatible)]`) on by default
+warning: falling back to `f32` as the trait bound `f32: From<f64>` is not satisfied
+   --> crates/columbia-studio/src/lib.rs:200:106
+    |
+200 |                         painter.circle_stroke(gizmo.center, 22.0 + index as f32 * 8.0, egui::Stroke::new(2.5, color));
+    |                                                                                                          ^^^ help: explicitly specify the type as `f32`: `2.5_f32`
+    |
+    = warning: this was previously accepted by the compiler but is being phased out; it will become a hard error in a future release!
+    = note: for more information, see issue #154024 <https://github.com/rust-lang/rust/issues/154024>
+warning: falling back to `f32` as the trait bound `f32: From<f64>` is not satisfied
+   --> crates/columbia-studio/src/lib.rs:204:91
+    |
+204 | ...                   painter.line_segment([gizmo.center, *axis], egui::Stroke::new(3.0, color));
+    |                                                                                     ^^^ help: explicitly specify the type as `f32`: `3.0_f32`
+    |
+    = warning: this was previously accepted by the compiler but is being phased out; it will become a hard error in a future release!
+    = note: for more information, see issue #154024 <https://github.com/rust-lang/rust/issues/154024>
+   Compiling egui-winit v0.31.1
+warning: `columbia-studio` (lib) generated 3 warnings (run `cargo fix --lib -p columbia-studio` to apply 3 suggestions)
+   Compiling pollster v0.4.0
+   Compiling columbia-app v0.2.16 (/home/runner/work/_temp/columbia-source/Columbia_Engine_0.2.14/crates/columbia-app)
+warning: variable does not need to be mutable
+   --> crates/columbia-app/src/app/mod.rs:300:17
+    |
+300 |             let mut ui_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+    |                 ----^^^^^^^
+    |                 |
+    |                 help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+error[E0502]: cannot borrow `*self` as immutable because it is also borrowed as mutable
+   --> crates/columbia-app/src/app/mod.rs:530:37
+    |
+529 |                     (self.gpu.as_mut(), self.studio.as_mut(), self.ui_renderer.as_mut()) {
+    |                      -------- mutable borrow occurs here
+530 |                     let safe_area = self.safe_area_insets(&window);
+0s
+0s
+0s
+1s
+0s
+0s
