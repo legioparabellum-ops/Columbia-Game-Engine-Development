@@ -1,3 +1,4 @@
+
 name: Columbia Studio - Android APK Build
 
 on:
@@ -17,106 +18,53 @@ jobs:
     timeout-minutes: 90
 
     steps:
-      - name: Check out repository
+      - name: Checkout repository
         uses: actions/checkout@v5
 
       - name: Diagnose repository contents
         shell: bash
         run: |
-          echo "Repository root:"
-          ls -lah "$GITHUB_WORKSPACE"
+          set -euo pipefail
+          echo "Repository files:"
+          find . -maxdepth 4 -type f | sort | head -200
+          echo ""
+          echo "Columbia source archives:"
+          find . -type f -name 'Columbia_Engine_0.2.14_GitHub_Source.zip'
 
-          echo "ZIP archives:"
-          find "$GITHUB_WORKSPACE" \
-            -type f -iname '*.zip' \
-            -not -path '*/.git/*' \
-            -print
-
-      - name: Locate and prepare Columbia source
+      - name: Locate and extract Columbia source
         shell: bash
         run: |
           set -euo pipefail
 
-          echo "Searching for Columbia source archive..."
+          ARCHIVE="$(find . -type f -name 'Columbia_Engine_0.2.14_GitHub_Source.zip' -print -quit)"
 
-          mapfile -t EXACT < <(
-            find "$GITHUB_WORKSPACE" \
-              -type f \
-              -iname 'Columbia_Engine_0.2.14_GitHub_Source.zip' \
-              -not -path '*/.git/*'
-          )
-
-          if [ "${#EXACT[@]}" -eq 1 ]; then
-            ARCHIVE="${EXACT[0]}"
-          else
-            mapfile -t ARCHIVES < <(
-              find "$GITHUB_WORKSPACE" \
-                -type f \
-                -iname '*columbia*engine*.zip' \
-                -not -path '*/.git/*'
-            )
-
-            if [ "${#ARCHIVES[@]}" -ne 1 ]; then
-              echo "Could not identify exactly one Columbia source archive."
-              echo "Exact filename matches: ${#EXACT[@]}"
-              echo "Other Columbia archive matches: ${#ARCHIVES[@]}"
-              echo "All repository ZIP files:"
-              find "$GITHUB_WORKSPACE" -type f -iname '*.zip'
-              exit 1
-            fi
-
-            ARCHIVE="${ARCHIVES[0]}"
+          if [ -z "$ARCHIVE" ]; then
+            echo "Exact source archive not found. Searching for another Columbia Engine ZIP."
+            ARCHIVE="$(find . -type f -iname '*Columbia*Engine*.zip' -print -quit)"
           fi
 
-          echo "Source archive identified:"
-          ls -lh "$ARCHIVE"
-          sha256sum "$ARCHIVE"
-
-          mkdir -p "$GITHUB_WORKSPACE/android-source"
-
-          unzip -q "$ARCHIVE" \
-            -d "$GITHUB_WORKSPACE/android-source"
-
-          echo "Source archive extracted."
-
-      - name: Locate Columbia workspace
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          SEARCH_ROOT="$GITHUB_WORKSPACE/android-source"
-
-          mapfile -t MANIFESTS < <(
-            find "$SEARCH_ROOT" \
-              -type f \
-              -name Cargo.toml \
-              -not -path '*/.git/*'
-          )
-
-          PROJECTS=()
-
-          for MANIFEST in "${MANIFESTS[@]}"; do
-            CANDIDATE="${MANIFEST%/Cargo.toml}"
-
-            if [ -f "$CANDIDATE/crates/columbia-app/Cargo.toml" ]; then
-              PROJECTS+=("$CANDIDATE")
-            fi
-          done
-
-          if [ "${#PROJECTS[@]}" -ne 1 ]; then
-            echo "Expected exactly one Columbia workspace."
-            echo "Found: ${#PROJECTS[@]}"
-            echo "Cargo manifests:"
-            printf '%s\n' "${MANIFESTS[@]}"
+          if [ -z "$ARCHIVE" ]; then
+            echo "ERROR: No Columbia Engine source ZIP was found."
             exit 1
           fi
 
-          PROJECT="${PROJECTS[0]}"
+          echo "Using source archive: $ARCHIVE"
 
-          echo "COLUMBIA_PROJECT=$PROJECT" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/columbia-source"
+          unzip -q "$ARCHIVE" -d "$RUNNER_TEMP/columbia-source"
 
-          echo "Columbia workspace:"
-          echo "$PROJECT"
+          PROJECT_ROOT="$(find "$RUNNER_TEMP/columbia-source" -type f -path '*/crates/columbia-app/Cargo.toml' -print -quit | xargs -r dirname | xargs -r dirname | xargs -r dirname)"
+
+          if [ -z "$PROJECT_ROOT" ] || [ ! -f "$PROJECT_ROOT/Cargo.toml" ]; then
+            echo "ERROR: Could not locate the Columbia Cargo workspace."
+            find "$RUNNER_TEMP/columbia-source" -maxdepth 5 -type f | head -200
+            exit 1
+          fi
+
+          echo "COLUMBIA_PROJECT=$PROJECT_ROOT" >> "$GITHUB_ENV"
+
+          echo "Columbia project located at:"
+          echo "$PROJECT_ROOT"
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -127,10 +75,8 @@ jobs:
         uses: android-actions/setup-android@v4
         with:
           accept-android-sdk-licenses: true
-          log-accepted-android-sdk-licenses: false
-          packages: platform-tools
 
-      - name: Install Android SDK packages
+      - name: Install Android SDK components
         shell: bash
         run: |
           set -euo pipefail
@@ -140,27 +86,21 @@ jobs:
             "build-tools;36.0.0" \
             "ndk;27.2.12479018"
 
-          echo "$ANDROID_HOME/build-tools/36.0.0" >> "$GITHUB_PATH"
-
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
 
-      - name: Install APK packaging tool
+      - name: Install cargo-apk2
         shell: bash
         run: |
+          set -euo pipefail
           cargo install --locked cargo-apk2@1.5.0
 
-      - name: Validate source package
+      - name: Validate Columbia source package
         shell: bash
         run: |
           set -euo pipefail
 
           cd "$COLUMBIA_PROJECT"
-
-          if [ ! -f scripts/validate_package.py ]; then
-            echo "Source validator missing."
-            exit 1
-          fi
 
           python3 scripts/validate_package.py
 
@@ -171,26 +111,48 @@ jobs:
 
           cd "$COLUMBIA_PROJECT"
 
+          echo "Checking Android project files..."
+
           test -f android/AndroidManifest.xml
-          test -f scripts/build-android-apk.sh
+          test -f scripts/build-android-native.sh
           test -f crates/columbia-app/Cargo.toml
 
           APP_MANIFEST="crates/columbia-app/Cargo.toml"
 
-          if grep -q 'Arm64V8a' "$APP_MANIFEST"; then
-            echo "Invalid Android build target found: Arm64V8a"
-            echo "Expected: aarch64-linux-android"
-            exit 1
-          fi
+          python3 - <<'PY'
+          import tomllib
+          from pathlib import Path
 
-          if ! grep -q 'aarch64-linux-android' "$APP_MANIFEST"; then
-            echo "Android ARM64 target configuration is missing."
-            exit 1
-          fi
+          path = Path("crates/columbia-app/Cargo.toml")
+          data = tomllib.loads(path.read_text(encoding="utf-8"))
+
+          android = data.get("package", {}).get("metadata", {}).get("android", {})
+          targets = android.get("build_targets", [])
+
+          if "aarch64-linux-android" not in targets:
+              raise SystemExit(
+                  "ERROR: Android ARM64 target is missing or invalid."
+              )
+
+          if "Arm64V8a" in targets:
+              raise SystemExit(
+                  "ERROR: Invalid cargo-apk2 target name detected."
+              )
+
+          if not android.get("manifest_override"):
+              raise SystemExit(
+                  "ERROR: Android manifest override is missing."
+              )
+
+          print("Android manifest: present")
+          print("Android build script: present")
+          print("ARM64 target: valid")
+          print("Manifest override: configured")
+          PY
 
           echo "Android configuration checks passed."
 
-      - name: Build Android APK
+      - name: Build Columbia Studio APK
         shell: bash
         run: |
           set -euo pipefail
@@ -210,43 +172,36 @@ jobs:
 
           cd "$COLUMBIA_PROJECT"
 
-          mapfile -t APKS < <(
-            find target \
-              -type f \
-              -name '*.apk'
-          )
+          mkdir -p "$GITHUB_WORKSPACE/android-release"
 
-          if [ "${#APKS[@]}" -ne 1 ]; then
-            echo "Expected exactly one APK."
-            echo "Found: ${#APKS[@]}"
-            find target -type f -name '*.apk'
+          APK="$(find target -type f -iname '*.apk' -print -quit)"
+
+          if [ -z "$APK" ]; then
+            echo "ERROR: APK build completed but no APK was found."
+            find target -maxdepth 8 -type f | sort | tail -200
             exit 1
           fi
 
-          APK="${APKS[0]}"
+          DESTINATION="$GITHUB_WORKSPACE/android-release/Columbia-Studio-Android-ARM64.apk"
 
-          mkdir -p "$GITHUB_WORKSPACE/android-release"
-
-          OUTPUT="$GITHUB_WORKSPACE/android-release/Columbia-Studio-Android-ARM64.apk"
-
-          cp "$APK" "$OUTPUT"
-
-          echo "APK created:"
-          ls -lh "$OUTPUT"
+          cp "$APK" "$DESTINATION"
 
           echo "Checking APK archive integrity..."
-          unzip -t "$OUTPUT"
+          unzip -t "$DESTINATION"
 
           echo "Verifying APK signature..."
-          apksigner verify "$OUTPUT"
+          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
 
-          echo "APK verification completed."
+          "$APKSIGNER" verify "$DESTINATION"
 
-      - name: Upload Android APK
-        uses: actions/upload-artifact@v4
+          echo ""
+          echo "APK verification successful."
+          ls -lh "$DESTINATION"
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v6
         with:
-          name: Columbia-Studio-Android-ARM64-APK
+          name: Columbia-Studio-Android-ARM64
           path: android-release/Columbia-Studio-Android-ARM64.apk
           if-no-files-found: error
-          retention-days: 14
-
+          retention-days: 30
