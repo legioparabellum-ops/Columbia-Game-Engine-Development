@@ -25,13 +25,30 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          archive="Columbia_Engine_0.2.14_GitHub_Source.zip"
-          if [[ ! -f "$archive" ]]; then
-            echo "Required source archive not found: $archive" >&2
-            echo "The Android build expects the same authoritative ZIP used by the Windows workflow." >&2
+          archive_name="Columbia_Engine_0.2.14_GitHub_Source.zip"
+
+          # Search the checked-out repository, not just its root. This supports
+          # the archive being stored in a documented subfolder while retaining
+          # one exact, authoritative filename for both platform workflows.
+          mapfile -t matches < <(find . -type f -name "$archive_name" -not -path './.git/*' -print | sort)
+
+          if [[ ${#matches[@]} -eq 0 ]]; then
+            echo "Required source archive not found in the checked-out repository: $archive_name" >&2
+            echo "Upload/commit the ZIP to the repository (root folder recommended), then rerun this workflow." >&2
+            echo "Repository root contents:" >&2
+            ls -la >&2
             exit 1
           fi
-          echo "path=$archive" >> "$GITHUB_OUTPUT"
+
+          if [[ ${#matches[@]} -gt 1 ]]; then
+            echo "More than one copy of the authoritative source archive was found. Keep exactly one:" >&2
+            printf '  %s\n' "${matches[@]}" >&2
+            exit 1
+          fi
+
+          archive_path="${matches[0]}"
+          echo "Using authoritative source archive: $archive_path"
+          echo "path=$archive_path" >> "$GITHUB_OUTPUT"
 
       - name: Extract source and verify package identity
         shell: bash
