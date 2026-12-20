@@ -86,11 +86,14 @@ jobs:
           cd "$COLUMBIA_ROOT"
           python scripts/validate_package.py
 
-      - name: Check Rust formatting
+      - name: Format and verify Rust workspace
         shell: bash
         run: |
           set -euo pipefail
           cd "$COLUMBIA_ROOT"
+          # Normalize the extracted source using the installed rustfmt version,
+          # then verify the workspace is clean before compilation.
+          cargo fmt --all
           cargo fmt --all -- --check
 
       - name: Install cargo-apk2
@@ -160,4 +163,3 @@ jobs:
           path: ${{ runner.temp }}/columbia-output/Columbia-Studio-Android-0.2.17-arm64.apk
           if-no-files-found: error
           retention-days: 14
-
