@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - 'Columbia_Engine_0.2.14_GitHub_Source.zip'
+      - '**/Columbia_Engine_0.2.14_GitHub_Source.zip'
       - '.github/workflows/bootstrap.yml'
 
 permissions:
@@ -20,36 +20,78 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v5
 
-      - name: Confirm source archive exists
+      - name: Locate and verify source archive
         shell: pwsh
         run: |
-          $archive = Join-Path $env:GITHUB_WORKSPACE 'Columbia_Engine_0.2.14_GitHub_Source.zip'
-          if (-not (Test-Path -LiteralPath $archive -PathType Leaf)) {
-            Write-Error "Source archive not found: $archive"
-            Write-Host 'Files in repository root:'
-            Get-ChildItem -Force | Select-Object Name, Length
-            exit 1
-          }
-          Write-Host "Found source archive: $archive"
+          $archiveName = 'Columbia_Engine_0.2.14_GitHub_Source.zip'
 
-      - name: Extract Columbia source
+          $archives = @(
+            Get-ChildItem -Path $env:GITHUB_WORKSPACE `
+              -Filter $archiveName -File -Recurse
+          )
+
+          if ($archives.Count -eq 0) {
+            Write-Host 'Repository files:'
+            Get-ChildItem -Path $env:GITHUB_WORKSPACE -Recurse -File |
+              Select-Object -ExpandProperty FullName
+            throw "Source archive not found: $archiveName"
+          }
+
+          if ($archives.Count -gt 1) {
+            $archives | Select-Object -ExpandProperty FullName
+            throw 'Multiple source archives found. Keep only one.'
+          }
+
+          $archive = $archives[0].FullName
+
+          Write-Host "Found source archive: $archive"
+          Get-Item -LiteralPath $archive |
+            Format-List FullName, Length
+          Get-FileHash -LiteralPath $archive -Algorithm SHA256
+
+          "COLUMBIA_ARCHIVE=$archive" |
+            Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Extract and locate Columbia project
         shell: pwsh
         run: |
-          $archive = Join-Path $env:GITHUB_WORKSPACE 'Columbia_Engine_0.2.14_GitHub_Source.zip'
           $destination = Join-Path $env:GITHUB_WORKSPACE 'source'
+
           if (Test-Path -LiteralPath $destination) {
             Remove-Item -LiteralPath $destination -Recurse -Force
           }
+
           New-Item -ItemType Directory -Path $destination | Out-Null
-          Expand-Archive -LiteralPath $archive -DestinationPath $destination -Force
-          $project = Join-Path $destination 'Columbia_Engine_0.2.14'
-          if (-not (Test-Path -LiteralPath (Join-Path $project 'Cargo.toml') -PathType Leaf)) {
-            Write-Error 'Expected source/Columbia_Engine_0.2.14/Cargo.toml was not found.'
-            Write-Host 'Extracted files:'
-            Get-ChildItem -LiteralPath $destination -Force | Select-Object Name
-            exit 1
+
+          Expand-Archive -LiteralPath $env:COLUMBIA_ARCHIVE `
+            -DestinationPath $destination -Force
+
+          Write-Host 'Searching extracted archive for the workspace manifest...'
+
+          $manifests = @(
+            Get-ChildItem -Path $destination -Filter 'Cargo.toml' `
+              -File -Recurse |
+              Where-Object {
+                $_.Directory.Name -eq 'Columbia_Engine_0.2.14'
+              }
+          )
+
+          if ($manifests.Count -eq 0) {
+            Write-Host 'Extracted directory structure:'
+            Get-ChildItem -Path $destination -Recurse -File |
+              Select-Object -ExpandProperty FullName
+            throw 'Columbia_Engine_0.2.14/Cargo.toml was not found.'
           }
-          "COLUMBIA_PROJECT=$project" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+          if ($manifests.Count -gt 1) {
+            throw 'Multiple Columbia workspace manifests were found.'
+          }
+
+          $project = $manifests[0].Directory.FullName
+
+          "COLUMBIA_PROJECT=$project" |
+            Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
           Write-Host "Columbia project located at: $project"
 
       - name: Install Rust toolchain
@@ -66,27 +108,27 @@ jobs:
 
       - name: Format Rust workspace
         shell: pwsh
-        working-directory: source/Columbia_Engine_0.2.14
+        working-directory: ${{ env.COLUMBIA_PROJECT }}
         run: cargo fmt --all
 
       - name: Verify formatting
         shell: pwsh
-        working-directory: source/Columbia_Engine_0.2.14
+        working-directory: ${{ env.COLUMBIA_PROJECT }}
         run: cargo fmt --all -- --check
 
       - name: Compile all workspace crates
         shell: pwsh
-        working-directory: source/Columbia_Engine_0.2.14
+        working-directory: ${{ env.COLUMBIA_PROJECT }}
         run: cargo check --workspace
 
       - name: Run automated tests
         shell: pwsh
-        working-directory: source/Columbia_Engine_0.2.14
+        working-directory: ${{ env.COLUMBIA_PROJECT }}
         run: cargo test --workspace
 
       - name: Build Windows release binaries
         shell: pwsh
-        working-directory: source/Columbia_Engine_0.2.14
+        working-directory: ${{ env.COLUMBIA_PROJECT }}
         run: cargo build --workspace --release
 
       - name: Upload Windows build artifacts
@@ -94,6 +136,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Columbia-Engine-0.2.14-Windows-Build
-          path: source/Columbia_Engine_0.2.14/target/release/
+          path: ${{ env.COLUMBIA_PROJECT }}/target/release/
           if-no-files-found: error
           retention-days: 14
