@@ -1,5 +1,4 @@
-
-name: Columbia Engine 0.2.19 - Android APK Diagnostics
+name: Columbia Engine 0.2.20 - Android APK Diagnostics
 
 on:
   workflow_dispatch:
@@ -16,7 +15,6 @@ jobs:
     name: Validate, build and sign Android ARM64 APK
     runs-on: ubuntu-latest
     timeout-minutes: 60
-
     steps:
       - name: Check out repository
         uses: actions/checkout@v5
@@ -25,7 +23,6 @@ jobs:
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/columbia-diagnostics"
-          echo "Diagnostic logging initialized."
           echo "COLUMBIA_DIAGNOSTICS=$RUNNER_TEMP/columbia-diagnostics" >> "$GITHUB_ENV"
 
       - name: Set up Python
@@ -33,40 +30,29 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Locate newest Columbia source archive
+      - name: Locate and extract Columbia source archive
         shell: bash
         run: |
           set -euo pipefail
           SOURCE_ARCHIVE=$(python - <<'PY'
           from pathlib import Path
           import re
-
-          files = list(Path(".").rglob("Columbia_Engine_0.2.14_GitHub_Source*.zip"))
+          files = list(Path('.').rglob('Columbia_Engine_0.2.14_GitHub_Source*.zip'))
           if not files:
-              raise SystemExit("No Columbia source ZIP found")
-
+              raise SystemExit('No Columbia source ZIP found')
           def stamp(path):
-              match = re.search(r"\((\d{8}-\d{6})\)\.zip$", path.name)
-              return match.group(1) if match else "00000000-000000"
-
-          chosen = max(files, key=lambda path: (stamp(path), path.name))
-          print(chosen.resolve())
+              match = re.search(r'\((\d{8}-\d{6})\)\.zip$', path.name)
+              return match.group(1) if match else '00000000-000000'
+          print(max(files, key=lambda path: (stamp(path), path.name)).resolve())
           PY
           )
-
-          echo "SOURCE_ARCHIVE=$SOURCE_ARCHIVE" >> "$GITHUB_ENV"
-          echo "Selected source archive: $SOURCE_ARCHIVE"
-
           mkdir -p "$RUNNER_TEMP/columbia-source"
+          unzip -t "$SOURCE_ARCHIVE"
           unzip -q "$SOURCE_ARCHIVE" -d "$RUNNER_TEMP/columbia-source"
-
           ROOT="$RUNNER_TEMP/columbia-source/Columbia_Engine_0.2.14"
-          test -f "$ROOT/Cargo.toml" || {
-            echo "Expected internal folder Columbia_Engine_0.2.14 is missing"
-            exit 1
-          }
-
+          test -f "$ROOT/Cargo.toml"
           echo "COLUMBIA_ROOT=$ROOT" >> "$GITHUB_ENV"
+          echo "Selected source archive: $SOURCE_ARCHIVE"
 
       - name: Install Rust and Android target
         uses: dtolnay/rust-toolchain@stable
@@ -84,12 +70,17 @@ jobs:
           sdkmanager "platform-tools" "platforms;android-36" "build-tools;37.0.0" "ndk;28.2.13676358"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
 
-      - name: Validate Columbia source package
+      - name: Validate source and Android splash resources
         shell: bash
         run: |
           set -euo pipefail
           cd "$COLUMBIA_ROOT"
           python scripts/validate_package.py
+          if grep -R 'android:postSplashScreenTheme' android-res; then
+            echo 'Invalid Android framework splash attribute remains.'
+            exit 1
+          fi
+          echo 'Android splash theme namespace check passed.'
 
       - name: Format Rust workspace
         shell: bash
@@ -100,10 +91,7 @@ jobs:
           cargo fmt --all -- --check
 
       - name: Install cargo-apk2
-        shell: bash
-        run: |
-          set -euo pipefail
-          cargo install cargo-apk2 --version 1.6.0 --locked
+        run: cargo install cargo-apk2 --version 1.6.0 --locked
 
       - name: Prepare protected signing key
         shell: bash
@@ -111,26 +99,14 @@ jobs:
           COLUMBIA_KEYSTORE_BASE64: ${{ secrets.COLUMBIA_KEYSTORE_BASE64 }}
         run: |
           set -euo pipefail
-
           if [ -z "${COLUMBIA_KEYSTORE_BASE64:-}" ]; then
-            echo "ERROR: Missing repository secret COLUMBIA_KEYSTORE_BASE64"
+            echo 'Missing repository secret COLUMBIA_KEYSTORE_BASE64'
             exit 1
           fi
-
           mkdir -p "$RUNNER_TEMP/columbia-signing"
-
-          printf '%s' "$COLUMBIA_KEYSTORE_BASE64" \
-            | base64 --decode \
-            > "$RUNNER_TEMP/columbia-signing/columbia-release.p12"
-
+          printf '%s' "$COLUMBIA_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/columbia-signing/columbia-release.p12"
           chmod 600 "$RUNNER_TEMP/columbia-signing/columbia-release.p12"
-
-          if [ ! -s "$RUNNER_TEMP/columbia-signing/columbia-release.p12" ]; then
-            echo "ERROR: Decoded signing key is empty"
-            exit 1
-          fi
-
-          echo "Signing key decoded successfully."
+          test -s "$RUNNER_TEMP/columbia-signing/columbia-release.p12"
           echo "COLUMBIA_KEYSTORE_PATH=$RUNNER_TEMP/columbia-signing/columbia-release.p12" >> "$GITHUB_ENV"
 
       - name: Compile Columbia workspace
@@ -140,10 +116,7 @@ jobs:
         run: |
           set -o pipefail
           cd "$COLUMBIA_ROOT"
-
-          echo "Starting cargo check..."
-          cargo check --workspace --verbose 2>&1 \
-            | tee "$COLUMBIA_DIAGNOSTICS/cargo-check.log"
+          cargo check --workspace --verbose 2>&1 | tee "$COLUMBIA_DIAGNOSTICS/cargo-check.log"
 
       - name: Run Columbia automated tests
         shell: bash
@@ -152,83 +125,41 @@ jobs:
         run: |
           set -o pipefail
           cd "$COLUMBIA_ROOT"
-
-          echo "Starting cargo test..."
-          cargo test --workspace --verbose 2>&1 \
-            | tee "$COLUMBIA_DIAGNOSTICS/cargo-test.log"
+          cargo test --workspace --verbose 2>&1 | tee "$COLUMBIA_DIAGNOSTICS/cargo-test.log"
 
       - name: Build and sign Columbia Android APK
         shell: bash
         env:
           CARGO_APK_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.COLUMBIA_KEYSTORE_PASSWORD }}
           RUST_BACKTRACE: full
-          CARGO_TERM_VERBOSE: "true"
+          CARGO_TERM_VERBOSE: 'true'
         run: |
           set -o pipefail
-
           if [ -z "${CARGO_APK_RELEASE_KEYSTORE_PASSWORD:-}" ]; then
-            echo "ERROR: Missing repository secret COLUMBIA_KEYSTORE_PASSWORD"
+            echo 'Missing repository secret COLUMBIA_KEYSTORE_PASSWORD'
             exit 1
           fi
-
           export CARGO_APK_RELEASE_KEYSTORE="$COLUMBIA_KEYSTORE_PATH"
-
           cd "$COLUMBIA_ROOT"
-
-          echo "Starting Android ARM64 release build..."
-          cargo apk2 build \
-            -p columbia-app \
-            --target aarch64-linux-android \
-            --lib \
-            --release 2>&1 \
-            | tee "$COLUMBIA_DIAGNOSTICS/apk-build.log"
+          cargo apk2 build -p columbia-app --target aarch64-linux-android --lib --release -vv 2>&1 | tee "$COLUMBIA_DIAGNOSTICS/apk-build.log"
 
       - name: Verify APK package and signature
         shell: bash
         run: |
           set -euo pipefail
-          set -o pipefail
-
-          APK=$(python - <<'PY'
-          from pathlib import Path
-          import os
-
-          root = Path(os.environ["COLUMBIA_ROOT"]) / "target"
-          candidates = [
-              p for p in root.rglob("*.apk")
-              if "unaligned" not in p.name.lower()
-          ]
-
-          if not candidates:
-              raise SystemExit("No final APK found. Unaligned intermediates are excluded.")
-
-          print(max(candidates, key=lambda p: p.stat().st_size))
-          PY
-          )
-
-          echo "Selected APK: $APK"
-
-          unzip -t "$APK" 2>&1 \
-            | tee "$COLUMBIA_DIAGNOSTICS/apk-zip-verification.log"
-
-          APKSIGNER=$(find "$ANDROID_HOME/build-tools" \
-            -type f -name apksigner -print | sort -V | tail -n1)
-
-          test -x "$APKSIGNER"
-
-          "$APKSIGNER" verify --verbose "$APK" 2>&1 \
-            | tee "$COLUMBIA_DIAGNOSTICS/apk-signature-verification.log"
-
+          APK=$(find "$COLUMBIA_ROOT/target" -type f -name '*.apk' ! -iname '*unaligned*' -printf '%s %p\n' | sort -nr | head -n1 | cut -d' ' -f2-)
+          test -n "$APK"
+          unzip -t "$APK" 2>&1 | tee "$COLUMBIA_DIAGNOSTICS/apk-zip-verification.log"
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner -print | sort -V | tail -n1)
+          "$APKSIGNER" verify --verbose "$APK" 2>&1 | tee "$COLUMBIA_DIAGNOSTICS/apk-signature-verification.log"
           mkdir -p "$RUNNER_TEMP/columbia-output"
-
-          cp "$APK" \
-            "$RUNNER_TEMP/columbia-output/Columbia-Studio-Android-0.2.19-arm64.apk"
+          cp "$APK" "$RUNNER_TEMP/columbia-output/Columbia-Studio-Android-0.2.20-arm64.apk"
 
       - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
-          name: Columbia-Studio-Android-0.2.19-arm64
-          path: ${{ runner.temp }}/columbia-output/Columbia-Studio-Android-0.2.19-arm64.apk
+          name: Columbia-Studio-Android-0.2.20-arm64
+          path: ${{ runner.temp }}/columbia-output/Columbia-Studio-Android-0.2.20-arm64.apk
           if-no-files-found: error
           retention-days: 14
 
@@ -236,8 +167,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Columbia-Android-0.2.19-diagnostics
+          name: Columbia-Android-0.2.20-diagnostics
           path: ${{ runner.temp }}/columbia-diagnostics/
           if-no-files-found: warn
           retention-days: 14
-
