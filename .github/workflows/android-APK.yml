@@ -1,0 +1,103 @@
+
+name: Columbia Studio - Android APK Build
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '**/Columbia_Engine_0.2.14_GitHub_Source.zip'
+      - '.github/workflows/android-apk.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  android-apk:
+    name: Build Columbia Studio for Android
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Locate source archive
+        shell: bash
+        run: |
+          mapfile -t ARCHIVES < <(
+            find "$GITHUB_WORKSPACE" \
+              -type f \
+              -name 'Columbia_Engine_0.2.14_GitHub_Source.zip'
+          )
+
+          if [ "${#ARCHIVES[@]}" -ne 1 ]; then
+            echo "Expected exactly one source ZIP; found ${#ARCHIVES[@]}"
+            exit 1
+          fi
+
+          echo "COLUMBIA_ARCHIVE=${ARCHIVES[0]}" >> "$GITHUB_ENV"
+          echo "Using: ${ARCHIVES[0]}"
+          sha256sum "${ARCHIVES[0]}"
+
+      - name: Extract source
+        shell: bash
+        run: |
+          mkdir -p android-source
+          unzip -q "$COLUMBIA_ARCHIVE" -d android-source
+
+          PROJECT="$(find android-source \
+            -type f \
+            -path '*/Columbia_Engine_0.2.14/Cargo.toml' \
+            -print -quit)"
+
+          if [ -z "$PROJECT" ]; then
+            echo "Columbia Cargo.toml not found."
+            find android-source -maxdepth 5 -type f
+            exit 1
+          fi
+
+          PROJECT="${PROJECT%/Cargo.toml}"
+          echo "COLUMBIA_PROJECT=$GITHUB_WORKSPACE/$PROJECT" >> "$GITHUB_ENV"
+          echo "Project: $PROJECT"
+
+      - name: Install Rust Android target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Install Android SDK and NDK
+        uses: android-actions/setup-android@v3
+
+      - name: Configure Android build tools
+        shell: bash
+        run: |
+          sdkmanager "platform-tools" \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "ndk;27.2.12479018"
+
+          echo "$ANDROID_HOME/build-tools/36.0.0" >> "$GITHUB_PATH"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      - name: Install APK packaging tool
+        run: cargo install --locked cargo-apk2@1.5.0
+
+      - name: Validate Columbia source
+        shell: bash
+        run: |
+          cd "$COLUMBIA_PROJECT"
+          python3 scripts/validate_package.py
+
+      - name: Build Android APK
+        shell: bash
+        run: |
+          cd "$COLUMBIA_PROJECT"
+          bash scripts/build-android-apk.sh
+
+      - name: Upload installable Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Columbia-Studio-Android-ARM64-APK
+          path: android-source/**/dist/Columbia-Studio-0.2.15-Android-arm64.apk
+          if-no-files-found: error
+          retention-days: 14
