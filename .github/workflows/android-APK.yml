@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - '**/Columbia_Engine_0.2.14_GitHub_Source.zip'
+      - '**/Columbia_Engine_0.2.14_GitHub_Source*.zip'
       - '.github/workflows/android-apk.yml'
 
 permissions:
@@ -27,17 +27,25 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ARCHIVE=$(find "$GITHUB_WORKSPACE" -type f \
-            -name 'Columbia_Engine_0.2.14_GitHub_Source.zip' \
-            -not -path '*/.git/*' -print -quit)
-          if [ -z "${ARCHIVE:-}" ]; then
-            echo "Source archive not found anywhere in the checked-out repository."
+          # Accept both the canonical archive name and timestamped copies,
+          # wherever they are stored inside the checked-out repository.
+          mapfile -t ARCHIVES < <(find "$GITHUB_WORKSPACE" -type f \
+            -name 'Columbia_Engine_0.2.14_GitHub_Source*.zip' \
+            -not -path '*/.git/*' -print | sort -V)
+          if [ "${#ARCHIVES[@]}" -eq 0 ]; then
+            echo "No Columbia 0.2.14 source archive was found in the checkout."
+            echo "Expected a file matching: Columbia_Engine_0.2.14_GitHub_Source*.zip"
             echo "ZIP files visible in the checkout:"
             find "$GITHUB_WORKSPACE" -type f -iname '*.zip' -not -path '*/.git/*' -print || true
             echo "Repository root: $GITHUB_WORKSPACE"
             exit 1
           fi
-          echo "Found source archive at: $ARCHIVE"
+          # Version-sort filenames so a timestamped latest copy wins over
+          # an older canonical or timestamped copy. The final entry is used.
+          ARCHIVE="${ARCHIVES[${#ARCHIVES[@]}-1]}"
+          echo "Found ${#ARCHIVES[@]} matching Columbia source archive(s):"
+          printf '  %s\n' "${ARCHIVES[@]}"
+          echo "Selected source archive: $ARCHIVE"
           mkdir -p "$RUNNER_TEMP/columbia-source"
           unzip -q "$ARCHIVE" -d "$RUNNER_TEMP/columbia-source"
           ROOT=$(find "$RUNNER_TEMP/columbia-source" -mindepth 1 -maxdepth 3 -type f -path '*/Cargo.toml' -print | while read -r f; do d=$(dirname "$f"); if [ -f "$d/crates/columbia-app/Cargo.toml" ]; then echo "$d"; break; fi; done)
