@@ -13,15 +13,15 @@ permissions:
 
 jobs:
   android-apk:
-    name: Build Columbia Studio for Android
+    name: Build, verify and package Columbia Studio
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
 
     steps:
       - name: Check out repository
         uses: actions/checkout@v5
 
-      - name: Locate source archive
+      - name: Locate and identify source archive
         shell: bash
         run: |
           mapfile -t ARCHIVES < <(
@@ -31,47 +31,63 @@ jobs:
           )
 
           if [ "${#ARCHIVES[@]}" -ne 1 ]; then
-            echo "Expected exactly one source ZIP; found ${#ARCHIVES[@]}"
+            echo "Expected one source archive."
+            echo "Found: ${#ARCHIVES[@]}"
             exit 1
           fi
 
-          echo "COLUMBIA_ARCHIVE=${ARCHIVES[0]}" >> "$GITHUB_ENV"
-          echo "Using: ${ARCHIVES[0]}"
-          sha256sum "${ARCHIVES[0]}"
+          ARCHIVE="${ARCHIVES[0]}"
 
-      - name: Extract source
+          echo "COLUMBIA_ARCHIVE=$ARCHIVE" >> "$GITHUB_ENV"
+
+          echo "Source archive:"
+          ls -lh "$ARCHIVE"
+          sha256sum "$ARCHIVE"
+
+      - name: Extract and locate Columbia project
         shell: bash
         run: |
-          mkdir -p android-source
-          unzip -q "$COLUMBIA_ARCHIVE" -d android-source
+          mkdir -p "$GITHUB_WORKSPACE/android-source"
 
-          PROJECT="$(find android-source \
-            -type f \
-            -path '*/Columbia_Engine_0.2.14/Cargo.toml' \
-            -print -quit)"
+          unzip -q "$COLUMBIA_ARCHIVE" \
+            -d "$GITHUB_WORKSPACE/android-source"
 
-          if [ -z "$PROJECT" ]; then
-            echo "Columbia Cargo.toml not found."
-            find android-source -maxdepth 5 -type f
+          mapfile -t MANIFESTS < <(
+            find "$GITHUB_WORKSPACE/android-source" \
+              -type f \
+              -path '*/Columbia_Engine_0.2.14/Cargo.toml'
+          )
+
+          if [ "${#MANIFESTS[@]}" -ne 1 ]; then
+            echo "Expected one Columbia workspace manifest."
+            find "$GITHUB_WORKSPACE/android-source" -name Cargo.toml
             exit 1
           fi
 
-          PROJECT="${PROJECT%/Cargo.toml}"
-          echo "COLUMBIA_PROJECT=$GITHUB_WORKSPACE/$PROJECT" >> "$GITHUB_ENV"
-          echo "Project: $PROJECT"
+          PROJECT="${MANIFESTS[0]%/Cargo.toml}"
 
-      - name: Install Rust Android target
+          echo "COLUMBIA_PROJECT=$PROJECT" >> "$GITHUB_ENV"
+
+          echo "Located project: $PROJECT"
+
+      - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
+          toolchain: stable
           targets: aarch64-linux-android
 
-      - name: Install Android SDK and NDK
-        uses: android-actions/setup-android@v3
+      - name: Install Android SDK and accept licenses
+        uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '15859902'
+          accept-android-sdk-licenses: true
+          log-accepted-android-sdk-licenses: false
+          packages: platform-tools
 
-      - name: Configure Android build tools
+      - name: Install Android SDK packages
         shell: bash
         run: |
-          sdkmanager "platform-tools" \
+          sdkmanager \
             "platforms;android-36" \
             "build-tools;36.0.0" \
             "ndk;27.2.12479018"
@@ -82,22 +98,72 @@ jobs:
       - name: Install APK packaging tool
         run: cargo install --locked cargo-apk2@1.5.0
 
-      - name: Validate Columbia source
+      - name: Validate source package
         shell: bash
         run: |
           cd "$COLUMBIA_PROJECT"
-          python3 scripts/validate_package.py
+
+          if [ -f scripts/validate_package.py ]; then
+            python3 scripts/validate_package.py
+          else
+            echo "Source validator missing."
+            exit 1
+          fi
+
+      - name: Verify Android build configuration
+        shell: bash
+        run: |
+          cd "$COLUMBIA_PROJECT"
+
+          test -f android/AndroidManifest.xml
+          test -f scripts/build-android-apk.sh
+
+          echo "Android manifest and APK build script found."
 
       - name: Build Android APK
         shell: bash
         run: |
           cd "$COLUMBIA_PROJECT"
+          chmod +x scripts/build-android-apk.sh
           bash scripts/build-android-apk.sh
 
-      - name: Upload installable Android APK
+      - name: Locate and verify APK
+        shell: bash
+        run: |
+          cd "$COLUMBIA_PROJECT"
+
+          mapfile -t APKS < <(
+            find . -type f -name '*.apk' \
+              -not -path './.git/*'
+          )
+
+          if [ "${#APKS[@]}" -ne 1 ]; then
+            echo "Expected exactly one APK."
+            echo "Found: ${#APKS[@]}"
+            find . -type f -name '*.apk'
+            exit 1
+          fi
+
+          APK="${APKS[0]}"
+
+          mkdir -p "$GITHUB_WORKSPACE/android-release"
+
+          cp "$APK" \
+            "$GITHUB_WORKSPACE/android-release/Columbia-Studio-Android-ARM64.apk"
+
+          echo "APK produced:"
+          ls -lh "$GITHUB_WORKSPACE/android-release/Columbia-Studio-Android-ARM64.apk"
+
+          unzip -t "$GITHUB_WORKSPACE/android-release/Columbia-Studio-Android-ARM64.apk"
+
+          apksigner verify \
+            "$GITHUB_WORKSPACE/android-release/Columbia-Studio-Android-ARM64.apk"
+
+      - name: Upload verified Android APK
         uses: actions/upload-artifact@v4
         with:
           name: Columbia-Studio-Android-ARM64-APK
-          path: android-source/**/dist/Columbia-Studio-0.2.15-Android-arm64.apk
+          path: android-release/Columbia-Studio-Android-ARM64.apk
           if-no-files-found: error
           retention-days: 14
+
