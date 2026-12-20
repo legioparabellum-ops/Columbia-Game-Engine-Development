@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - 'Columbia_Engine_0.2.14_GitHub_Source.zip'
+      - 'Columbia_Engine_0.2.14_GitHub_Source*.zip'
       - '.github/workflows/android-apk.yml'
 
 permissions:
@@ -25,23 +25,32 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          archive_name="Columbia_Engine_0.2.14_GitHub_Source.zip"
+          # GitHub's mobile upload flow may append a timestamp in parentheses,
+          # e.g. Columbia_Engine_0.2.14_GitHub_Source(20261220-202029).zip.
+          # Accept that suffix without changing the required internal folder.
+          archive_pattern='^Columbia_Engine_0\.2\.14_GitHub_Source(\([0-9]{8}-[0-9]{6}\))?\.zip$'
 
-          # Search the checked-out repository, not just its root. This supports
-          # the archive being stored in a documented subfolder while retaining
-          # one exact, authoritative filename for both platform workflows.
-          mapfile -t matches < <(find . -type f -name "$archive_name" -not -path './.git/*' -print | sort)
+          mapfile -t matches < <(
+            find . -type f -not -path './.git/*' -print0 |
+              while IFS= read -r -d '' file; do
+                base="${file##*/}"
+                if [[ "$base" =~ $archive_pattern ]]; then
+                  printf '%s\n' "$file"
+                fi
+              done | sort
+          )
 
           if [[ ${#matches[@]} -eq 0 ]]; then
-            echo "Required source archive not found in the checked-out repository: $archive_name" >&2
-            echo "Upload/commit the ZIP to the repository (root folder recommended), then rerun this workflow." >&2
+            echo "Required Columbia 0.2.14 source archive not found in the checked-out repository." >&2
+            echo "Accepted filename: Columbia_Engine_0.2.14_GitHub_Source.zip" >&2
+            echo "Also accepted: Columbia_Engine_0.2.14_GitHub_Source(YYYYMMDD-HHMMSS).zip" >&2
             echo "Repository root contents:" >&2
             ls -la >&2
             exit 1
           fi
 
           if [[ ${#matches[@]} -gt 1 ]]; then
-            echo "More than one copy of the authoritative source archive was found. Keep exactly one:" >&2
+            echo "More than one matching Columbia source archive was found. Keep exactly one authoritative copy:" >&2
             printf '  %s\n' "${matches[@]}" >&2
             exit 1
           fi
@@ -156,3 +165,6 @@ jobs:
           path: ${{ steps.apk.outputs.path }}
           if-no-files-found: error
           retention-days: 30
+
+
+            
