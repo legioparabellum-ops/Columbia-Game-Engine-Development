@@ -1,1 +1,163 @@
+name: Columbia Engine 0.2.17 - Android APK
+run-name: Columbia 0.2.17 Android build (${{ github.event_name }})
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'Columbia_Engine_0.2.14_GitHub_Source*.zip'
+      - '.github/workflows/android-apk.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: columbia-android-apk-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-android-apk:
+    name: Validate, build and sign Android ARM64 APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Locate and extract Columbia source archive
+        id: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          SOURCE_ARCHIVE="$(python - <<'PY'
+          from pathlib import Path
+          import re
+
+          candidates = list(Path('.').rglob('Columbia_Engine_0.2.14_GitHub_Source*.zip'))
+          if not candidates:
+              raise SystemExit('ERROR: No Columbia source ZIP found. Expected Columbia_Engine_0.2.14_GitHub_Source*.zip')
+
+          def sort_key(path):
+              match = re.search(r'\((\d{8}-\d{6})\)\.zip$', path.name)
+              return (match.group(1) if match else '00000000-000000', path.name)
+
+          selected = max(candidates, key=sort_key)
+          print(selected.resolve())
+          PY
+          )"
+          echo "Selected source archive: $SOURCE_ARCHIVE"
+          mkdir -p "$RUNNER_TEMP/columbia-source"
+          unzip -t "$SOURCE_ARCHIVE"
+          unzip -q "$SOURCE_ARCHIVE" -d "$RUNNER_TEMP/columbia-source"
+          ROOT="$RUNNER_TEMP/columbia-source/Columbia_Engine_0.2.14"
+          if [ ! -f "$ROOT/Cargo.toml" ]; then
+            echo 'ERROR: Expected top-level folder Columbia_Engine_0.2.14 with Cargo.toml was not found.'
+            find "$RUNNER_TEMP/columbia-source" -maxdepth 3 -type f -name Cargo.toml -print
+            exit 1
+          fi
+          echo "COLUMBIA_ROOT=$ROOT" >> "$GITHUB_ENV"
+          echo "archive=$SOURCE_ARCHIVE" >> "$GITHUB_OUTPUT"
+
+      - name: Install Rust stable and Android ARM64 target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+          targets: aarch64-linux-android
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK platform, build tools and NDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;37.0.0" "ndk;28.2.13676358"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+
+      - name: Validate Columbia source package
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$COLUMBIA_ROOT"
+          python scripts/validate_package.py
+
+      - name: Check Rust formatting
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$COLUMBIA_ROOT"
+          cargo fmt --all -- --check
+
+      - name: Install cargo-apk2
+        run: cargo install cargo-apk2 --version 1.6.0 --locked
+
+      - name: Decode Android release keystore
+        shell: bash
+        env:
+          COLUMBIA_KEYSTORE_BASE64: ${{ secrets.COLUMBIA_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [ -z "${COLUMBIA_KEYSTORE_BASE64:-}" ]; then
+            echo 'ERROR: Repository secret COLUMBIA_KEYSTORE_BASE64 is missing.'
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/columbia-signing"
+          printf '%s' "$COLUMBIA_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/columbia-signing/columbia-release.p12"
+          chmod 600 "$RUNNER_TEMP/columbia-signing/columbia-release.p12"
+          test -s "$RUNNER_TEMP/columbia-signing/columbia-release.p12"
+          echo "CARGO_APK_RELEASE_KEYSTORE=$RUNNER_TEMP/columbia-signing/columbia-release.p12" >> "$GITHUB_ENV"
+
+      - name: Compile, test and build signed Android APK
+        shell: bash
+        env:
+          CARGO_APK_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.COLUMBIA_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CARGO_APK_RELEASE_KEYSTORE_PASSWORD:-}" ]; then
+            echo 'ERROR: Repository secret COLUMBIA_KEYSTORE_PASSWORD is missing.'
+            exit 1
+          fi
+          cd "$COLUMBIA_ROOT"
+          cargo check --workspace
+          cargo test --workspace
+          cargo apk2 build -p columbia-app --target aarch64-linux-android --lib --release
+
+      - name: Verify final APK and signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="$(python - <<'PY'
+          from pathlib import Path
+          import os
+
+          target = Path(os.environ['COLUMBIA_ROOT']) / 'target'
+          candidates = [p for p in target.rglob('*.apk') if 'unaligned' not in p.name.lower()]
+          if not candidates:
+              raise SystemExit('ERROR: No final APK found; unaligned intermediate APKs are intentionally excluded.')
+          print(max(candidates, key=lambda p: p.stat().st_mtime))
+          PY
+          )"
+          unzip -t "$APK"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner -print | sort -V | tail -n 1)"
+          if [ -z "$APKSIGNER" ] || [ ! -x "$APKSIGNER" ]; then
+            echo 'ERROR: apksigner was not found in the installed Android build-tools.'
+            exit 1
+          fi
+          "$APKSIGNER" verify --verbose "$APK"
+          mkdir -p "$RUNNER_TEMP/columbia-output"
+          cp "$APK" "$RUNNER_TEMP/columbia-output/Columbia-Studio-Android-0.2.17-arm64.apk"
+          sha256sum "$RUNNER_TEMP/columbia-output/Columbia-Studio-Android-0.2.17-arm64.apk"
+
+      - name: Upload signed Columbia APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Columbia-Studio-Android-0.2.17-arm64
+          path: ${{ runner.temp }}/columbia-output/Columbia-Studio-Android-0.2.17-arm64.apk
+          if-no-files-found: error
+          retention-days: 14
 
