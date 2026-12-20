@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - 'Columbia_Engine_0.2.14_GitHub_Source.zip'
+      - '**/Columbia_Engine_0.2.14_GitHub_Source.zip'
       - '.github/workflows/android-apk.yml'
 
 permissions:
@@ -27,8 +27,17 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ARCHIVE="${GITHUB_WORKSPACE}/Columbia_Engine_0.2.14_GitHub_Source.zip"
-          test -f "$ARCHIVE" || { echo "Source archive not found: $ARCHIVE"; exit 1; }
+          ARCHIVE=$(find "$GITHUB_WORKSPACE" -type f \
+            -name 'Columbia_Engine_0.2.14_GitHub_Source.zip' \
+            -not -path '*/.git/*' -print -quit)
+          if [ -z "${ARCHIVE:-}" ]; then
+            echo "Source archive not found anywhere in the checked-out repository."
+            echo "ZIP files visible in the checkout:"
+            find "$GITHUB_WORKSPACE" -type f -iname '*.zip' -not -path '*/.git/*' -print || true
+            echo "Repository root: $GITHUB_WORKSPACE"
+            exit 1
+          fi
+          echo "Found source archive at: $ARCHIVE"
           mkdir -p "$RUNNER_TEMP/columbia-source"
           unzip -q "$ARCHIVE" -d "$RUNNER_TEMP/columbia-source"
           ROOT=$(find "$RUNNER_TEMP/columbia-source" -mindepth 1 -maxdepth 3 -type f -path '*/Cargo.toml' -print | while read -r f; do d=$(dirname "$f"); if [ -f "$d/crates/columbia-app/Cargo.toml" ]; then echo "$d"; break; fi; done)
@@ -115,4 +124,3 @@ jobs:
           path: ${{ runner.temp }}/columbia-output/Columbia-Studio-Android-0.2.14-arm64.apk
           if-no-files-found: error
           retention-days: 14
-
