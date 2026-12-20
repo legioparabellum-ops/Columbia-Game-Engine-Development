@@ -1,207 +1,117 @@
 
-name: Columbia Studio - Android APK Build
+name: Columbia Android APK
 
 on:
   workflow_dispatch:
   push:
     paths:
-      - '**/Columbia_Engine_0.2.14_GitHub_Source.zip'
+      - 'Columbia_Engine_0.2.14_GitHub_Source.zip'
       - '.github/workflows/android-apk.yml'
 
 permissions:
   contents: read
 
 jobs:
-  android-apk:
-    name: Build, verify and package Columbia Studio
+  build-android-apk:
+    name: Build and sign Android ARM64 APK
     runs-on: ubuntu-latest
-    timeout-minutes: 90
 
     steps:
-      - name: Checkout repository
+      - name: Check out repository
         uses: actions/checkout@v5
 
-      - name: Diagnose repository contents
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Locate and extract Columbia source archive
         shell: bash
         run: |
           set -euo pipefail
-          echo "Repository files:"
-          find . -maxdepth 4 -type f | sort | head -200
-          echo ""
-          echo "Columbia source archives:"
-          find . -type f -name 'Columbia_Engine_0.2.14_GitHub_Source.zip'
-
-      - name: Locate and extract Columbia source
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          ARCHIVE="$(find . -type f -name 'Columbia_Engine_0.2.14_GitHub_Source.zip' -print -quit)"
-
-          if [ -z "$ARCHIVE" ]; then
-            echo "Exact source archive not found. Searching for another Columbia Engine ZIP."
-            ARCHIVE="$(find . -type f -iname '*Columbia*Engine*.zip' -print -quit)"
-          fi
-
-          if [ -z "$ARCHIVE" ]; then
-            echo "ERROR: No Columbia Engine source ZIP was found."
-            exit 1
-          fi
-
-          echo "Using source archive: $ARCHIVE"
-
+          ARCHIVE="${GITHUB_WORKSPACE}/Columbia_Engine_0.2.14_GitHub_Source.zip"
+          test -f "$ARCHIVE" || { echo "Source archive not found"; exit 1; }
           mkdir -p "$RUNNER_TEMP/columbia-source"
           unzip -q "$ARCHIVE" -d "$RUNNER_TEMP/columbia-source"
+          ROOT=$(find "$RUNNER_TEMP/columbia-source" -mindepth 1 -maxdepth 3 -type f -path '*/Cargo.toml' -print | while read -r f; do d=$(dirname "$f"); if [ -f "$d/crates/columbia-app/Cargo.toml" ]; then echo "$d"; break; fi; done)
+          test -n "$ROOT" || { echo "Could not locate Columbia workspace"; exit 1; }
+          echo "COLUMBIA_ROOT=$ROOT" >> "$GITHUB_ENV"
 
-          PROJECT_ROOT="$(find "$RUNNER_TEMP/columbia-source" -type f -path '*/crates/columbia-app/Cargo.toml' -print -quit | xargs -r dirname | xargs -r dirname | xargs -r dirname)"
-
-          if [ -z "$PROJECT_ROOT" ] || [ ! -f "$PROJECT_ROOT/Cargo.toml" ]; then
-            echo "ERROR: Could not locate the Columbia Cargo workspace."
-            find "$RUNNER_TEMP/columbia-source" -maxdepth 5 -type f | head -200
-            exit 1
-          fi
-
-          echo "COLUMBIA_PROJECT=$PROJECT_ROOT" >> "$GITHUB_ENV"
-
-          echo "Columbia project located at:"
-          echo "$PROJECT_ROOT"
-
-      - name: Install Rust toolchain
+      - name: Install Rust and Android target
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
 
-      - name: Install Android SDK
+      - name: Set up Android SDK
         uses: android-actions/setup-android@v4
-        with:
-          accept-android-sdk-licenses: true
 
-      - name: Install Android SDK components
+      - name: Install Android SDK platform and NDK
         shell: bash
         run: |
           set -euo pipefail
-
-          sdkmanager \
-            "platforms;android-36" \
-            "build-tools;36.0.0" \
-            "ndk;27.2.12479018"
-
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
-
-      - name: Install cargo-apk2
-        shell: bash
-        run: |
-          set -euo pipefail
-          cargo install --locked cargo-apk2@1.5.0
 
       - name: Validate Columbia source package
         shell: bash
         run: |
           set -euo pipefail
+          cd "$COLUMBIA_ROOT"
+          python scripts/validate_package.py
 
-          cd "$COLUMBIA_PROJECT"
+      - name: Install cargo-apk2
+        run: cargo install cargo-apk2 --version 1.5.0 --locked
 
-          python3 scripts/validate_package.py
-
-      - name: Verify Android configuration
+      - name: Prepare protected development signing key
         shell: bash
+        env:
+          COLUMBIA_KEYSTORE_BASE64: ${{ secrets.COLUMBIA_KEYSTORE_BASE64 }}
         run: |
           set -euo pipefail
-
-          cd "$COLUMBIA_PROJECT"
-
-          echo "Checking Android project files..."
-
-          test -f android/AndroidManifest.xml
-          test -f scripts/build-android-native.sh
-          test -f crates/columbia-app/Cargo.toml
-
-          APP_MANIFEST="crates/columbia-app/Cargo.toml"
-
-          python3 - <<'PY'
-          import tomllib
-          from pathlib import Path
-
-          path = Path("crates/columbia-app/Cargo.toml")
-          data = tomllib.loads(path.read_text(encoding="utf-8"))
-
-          android = data.get("package", {}).get("metadata", {}).get("android", {})
-          targets = android.get("build_targets", [])
-
-          if "aarch64-linux-android" not in targets:
-              raise SystemExit(
-                  "ERROR: Android ARM64 target is missing or invalid."
-              )
-
-          if "Arm64V8a" in targets:
-              raise SystemExit(
-                  "ERROR: Invalid cargo-apk2 target name detected."
-              )
-
-          if not android.get("manifest_override"):
-              raise SystemExit(
-                  "ERROR: Android manifest override is missing."
-              )
-
-          print("Android manifest: present")
-          print("Android build script: present")
-          print("ARM64 target: valid")
-          print("Manifest override: configured")
-          PY
-
-          echo "Android configuration checks passed."
-
-      - name: Build Columbia Studio APK
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          cd "$COLUMBIA_PROJECT"
-
-          cargo apk2 build \
-            -p columbia-app \
-            --target aarch64-linux-android \
-            --lib \
-            --release
-
-      - name: Locate and verify APK
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          cd "$COLUMBIA_PROJECT"
-
-          mkdir -p "$GITHUB_WORKSPACE/android-release"
-
-          APK="$(find target -type f -iname '*.apk' -print -quit)"
-
-          if [ -z "$APK" ]; then
-            echo "ERROR: APK build completed but no APK was found."
-            find target -maxdepth 8 -type f | sort | tail -200
+          if [ -z "${COLUMBIA_KEYSTORE_BASE64:-}" ]; then
+            echo "Missing GitHub secret COLUMBIA_KEYSTORE_BASE64"
             exit 1
           fi
+          mkdir -p "$RUNNER_TEMP/columbia-signing"
+          printf '%s' "$COLUMBIA_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/columbia-signing/columbia-development.p12"
+          chmod 600 "$RUNNER_TEMP/columbia-signing/columbia-development.p12"
+          test -s "$RUNNER_TEMP/columbia-signing/columbia-development.p12"
+          echo "COLUMBIA_KEYSTORE_PATH=$RUNNER_TEMP/columbia-signing/columbia-development.p12" >> "$GITHUB_ENV"
 
-          DESTINATION="$GITHUB_WORKSPACE/android-release/Columbia-Studio-Android-ARM64.apk"
+      - name: Build signed Columbia Android APK
+        shell: bash
+        env:
+          CARGO_APK_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.COLUMBIA_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CARGO_APK_RELEASE_KEYSTORE_PASSWORD:-}" ]; then
+            echo "Missing GitHub secret COLUMBIA_KEYSTORE_PASSWORD"
+            exit 1
+          fi
+          export CARGO_APK_RELEASE_KEYSTORE="$COLUMBIA_KEYSTORE_PATH"
+          cd "$COLUMBIA_ROOT"
+          cargo apk2 build -p columbia-app --target aarch64-linux-android --lib --release
 
-          cp "$APK" "$DESTINATION"
+      - name: Verify APK package and signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=$(find "$COLUMBIA_ROOT/target" -type f -name '*.apk' -print -quit)
+          test -n "$APK" || { echo "APK output not found"; exit 1; }
+          unzip -t "$APK"
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner -print | sort -V | tail -n1)
+          test -x "$APKSIGNER"
+          "$APKSIGNER" verify --verbose "$APK"
+          mkdir -p "$RUNNER_TEMP/columbia-output"
+          cp "$APK" "$RUNNER_TEMP/columbia-output/Columbia-Studio-Android-0.2.14-arm64.apk"
 
-          echo "Checking APK archive integrity..."
-          unzip -t "$DESTINATION"
-
-          echo "Verifying APK signature..."
-          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
-
-          "$APKSIGNER" verify "$DESTINATION"
-
-          echo ""
-          echo "APK verification successful."
-          ls -lh "$DESTINATION"
-
-      - name: Upload Android APK artifact
-        uses: actions/upload-artifact@v6
+      - name: Upload signed APK
+        uses: actions/upload-artifact@v4
         with:
-          name: Columbia-Studio-Android-ARM64
-          path: android-release/Columbia-Studio-Android-ARM64.apk
+          name: Columbia-Studio-Android-0.2.14-arm64
+          path: ${{ runner.temp }}/columbia-output/Columbia-Studio-Android-0.2.14-arm64.apk
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 14
+
+
+            
