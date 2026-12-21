@@ -1,8 +1,11 @@
+
 name: Columbia Cross-Platform CI and Android APK
+
 on:
   push:
   pull_request:
   workflow_dispatch:
+
 jobs:
   validate-and-test:
     strategy:
@@ -41,7 +44,9 @@ jobs:
         with:
           targets: aarch64-linux-android
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4.0.4
+        with:
+          packages: 'platform-tools'
       - name: Install Android NDK
         shell: bash
         run: |
@@ -72,11 +77,13 @@ jobs:
         with:
           targets: aarch64-linux-android
       - name: Set up Android SDK and NDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4.0.4
+        with:
+          packages: 'platform-tools'
       - name: Install Android SDK build tools and NDK
         shell: bash
         run: |
-          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018"
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
           echo "$ANDROID_HOME/build-tools/36.0.0" >> "$GITHUB_PATH"
       - name: Install cargo-apk2
