@@ -8,91 +8,123 @@ on:
 
 jobs:
   validate-and-test:
+    name: Desktop Validation - ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
+
       - name: Structural package validation
+        working-directory: Columbia_Engine_0.3.0
         run: python scripts/validate_package.py
+
       - name: Rust formatting
+        working-directory: Columbia_Engine_0.3.0
         run: cargo fmt --all -- --check
+
       - name: Compile workspace
+        working-directory: Columbia_Engine_0.3.0
         run: cargo check --workspace
+
       - name: Run tests
+        working-directory: Columbia_Engine_0.3.0
         run: cargo test --workspace
+
       - name: Build native desktop release
+        working-directory: Columbia_Engine_0.3.0
         run: cargo build --workspace --release
 
   android-arm64:
-    name: Android ARM64 native compile
+    name: Android ARM64 Native Build
     runs-on: ubuntu-latest
+
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
+
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4.0.4
         with:
           packages: 'platform-tools'
+
       - name: Install Android NDK
         shell: bash
         run: |
           sdkmanager "ndk;27.2.12479018"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --locked
+
       - name: Validate source package
+        working-directory: Columbia_Engine_0.3.0
         run: python scripts/validate_package.py
+
       - name: Build Android ARM64 native library
-        run: ./scripts/build-android-native.sh
+        run: bash Columbia_Engine_0.3.0/scripts/build-android-native.sh
+
       - name: Upload Android native library
         uses: actions/upload-artifact@v4
         with:
-          name: columbia-android-arm64-native-0.3.0-dev
-          path: target/aarch64-linux-android/release/libmain.so
+          name: Columbia-Android-ARM64-Native-0.3.0
+          path: Columbia_Engine_0.3.0/target/aarch64-linux-android/release/libmain.so
           if-no-files-found: error
 
   android-apk:
-    name: Android ARM64 installable APK
+    name: Android ARM64 Installable APK
     runs-on: ubuntu-latest
+
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
-      - name: Set up Android SDK and NDK
+
+      - name: Set up Android SDK
         uses: android-actions/setup-android@v4.0.4
         with:
           packages: 'platform-tools'
+
       - name: Install Android SDK build tools and NDK
         shell: bash
         run: |
           sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
           echo "$ANDROID_HOME/build-tools/36.0.0" >> "$GITHUB_PATH"
+
       - name: Install cargo-apk2
         run: cargo install --locked cargo-apk2@1.5.0
+
       - name: Build, align, sign and validate APK
-        run: bash scripts/build-android-apk.sh
+        run: bash Columbia_Engine_0.3.0/scripts/build-android-apk.sh
+
       - name: Upload installable Android APK
         uses: actions/upload-artifact@v4
         with:
           name: Columbia-Studio-0.3.0-Android-ARM64-APK
-          path: dist/Columbia-Studio-0.3.0-Android-arm64.apk
+          path: Columbia_Engine_0.3.0/dist/Columbia-Studio-0.3.0-Android-arm64.apk
           if-no-files-found: error
