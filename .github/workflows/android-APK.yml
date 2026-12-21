@@ -27,17 +27,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          echo 'COLUMBIA_032_WORKFLOW_REVISION=2026-12-21-SDK24-TARGET35-R1'
+          echo 'COLUMBIA_032_WORKFLOW_REVISION=2026-12-21-CARGO-MANIFEST-R2'
           echo "Repository: $GITHUB_REPOSITORY"
           echo "Branch/ref: $GITHUB_REF"
           echo "Commit: $GITHUB_SHA"
           echo "Event: $GITHUB_EVENT_NAME"
-          {
-            echo '## Columbia 0.3.2 Android workflow'
-            echo '- Workflow revision: `2026-12-21-SDK24-TARGET35-R1`'
-            echo "- Commit: `$GITHUB_SHA`"
-            echo "- Ref: `$GITHUB_REF`"
-          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Check out repository
         uses: actions/checkout@v4
@@ -53,96 +47,54 @@ jobs:
           set -euo pipefail
           python - <<'PY'
           from pathlib import Path
-          import hashlib
-          import re
-          import shutil
-          import zipfile
-
+          import hashlib, re, shutil, zipfile
           root = Path.cwd().resolve()
-          pattern = re.compile(
-              r"^Columbia_Engine_0\.3\.2_GitHub_Source(?:_[A-Za-z0-9_-]+)?(?:\(\d+\))?\.zip$",
-              re.IGNORECASE,
-          )
+          pattern = re.compile(r"^Columbia_Engine_0\.3\.2_GitHub_Source(?:_[A-Za-z0-9_-]+)?(?:\(\d+\))?\.zip$", re.IGNORECASE)
           candidates = sorted(p for p in root.rglob("*.zip") if pattern.fullmatch(p.name))
-          if not candidates:
-              print("ERROR: No Columbia 0.3.2 source archive was found.")
-              print("Upload Columbia_Engine_0.3.2_GitHub_Source_SDK_MANIFEST_FIX.zip to the repository root.")
-              print("ZIP files currently present:")
-              for p in sorted(root.rglob("*.zip")):
-                  print(" -", p.relative_to(root))
+          if len(candidates) != 1:
+              print("ERROR: Expected exactly one Columbia 0.3.2 source ZIP; found:")
+              for p in candidates: print(" -", p.relative_to(root), hashlib.sha256(p.read_bytes()).hexdigest())
               raise SystemExit(1)
-
-          digests = {hashlib.sha256(p.read_bytes()).hexdigest() for p in candidates}
-          if len(digests) != 1:
-              print("ERROR: More than one DIFFERENT Columbia 0.3.2 source archive exists.")
-              for p in candidates:
-                  print(hashlib.sha256(p.read_bytes()).hexdigest(), p.relative_to(root))
-              print("Remove older/duplicate Columbia 0.3.2 source ZIPs and keep only the intended package.")
-              raise SystemExit(1)
-
           selected = candidates[0]
-          digest = hashlib.sha256(selected.read_bytes()).hexdigest()
-          print(f"SOURCE_ARCHIVE={selected.relative_to(root)}")
-          print(f"SOURCE_SHA256={digest}")
-
+          print("SOURCE_ARCHIVE:", selected.relative_to(root))
+          print("SOURCE_SHA256:", hashlib.sha256(selected.read_bytes()).hexdigest())
           destination = root / "Columbia_Engine_0.3.2"
-          if destination.exists():
-              shutil.rmtree(destination)
-
+          if destination.exists(): shutil.rmtree(destination)
           with zipfile.ZipFile(selected) as archive:
               bad = archive.testzip()
-              if bad:
-                  raise SystemExit(f"ZIP integrity test failed at: {bad}")
+              if bad: raise SystemExit(f"ZIP integrity failure: {bad}")
               for item in archive.infolist():
                   target = (root / item.filename).resolve()
                   if target != root and root not in target.parents:
-                      raise SystemExit(f"Unsafe ZIP path rejected: {item.filename}")
+                      raise SystemExit(f"Unsafe ZIP path: {item.filename}")
               archive.extractall(root)
-
-          if not (destination / "Cargo.toml").is_file():
-              raise SystemExit("Expected project root Columbia_Engine_0.3.2/Cargo.toml was not found.")
-          if not (destination / "scripts/build-android-apk.sh").is_file():
-              raise SystemExit("Android build script is missing from extracted source.")
-          if not (destination / "android/AndroidManifest.xml").is_file():
-              raise SystemExit("Android manifest override is missing from extracted source.")
+          if not (destination / "Cargo.toml").is_file(): raise SystemExit("Project Cargo.toml missing")
+          if not (destination / "scripts/build-android-apk.sh").is_file(): raise SystemExit("APK build script missing")
           print("SOURCE_EXTRACTION=PASS")
           PY
 
-      - name: Enforce Android SDK levels in the actual manifest override
+      - name: Verify cargo-apk2 manifest-generation configuration
         working-directory: Columbia_Engine_0.3.2
         shell: bash
         run: |
           set -euo pipefail
           python - <<'PY'
           from pathlib import Path
-          import xml.etree.ElementTree as ET
-
-          path = Path("android/AndroidManifest.xml")
-          android = "http://schemas.android.com/apk/res/android"
-          ET.register_namespace("android", android)
-          tree = ET.parse(path)
-          root = tree.getroot()
-          if root.tag != "manifest":
-              raise SystemExit("ERROR: AndroidManifest.xml root element is not <manifest>.")
-
-          sdk = root.find("uses-sdk")
-          if sdk is None:
-              sdk = ET.Element("uses-sdk")
-              root.insert(0, sdk)
-          sdk.set(f"{{{android}}}minSdkVersion", "24")
-          sdk.set(f"{{{android}}}targetSdkVersion", "35")
-          tree.write(path, encoding="utf-8", xml_declaration=True)
-
-          # Parse the written file again; do not trust a text-only substitution.
-          written = ET.parse(path).getroot()
-          sdk = written.find("uses-sdk")
-          minimum = sdk.get(f"{{{android}}}minSdkVersion") if sdk is not None else None
-          target = sdk.get(f"{{{android}}}targetSdkVersion") if sdk is not None else None
-          if (minimum, target) != ("24", "35"):
-              raise SystemExit(f"ERROR: SDK manifest enforcement failed: min={minimum}, target={target}")
-          print("MANIFEST_OVERRIDE_SDK=PASS minSdkVersion=24 targetSdkVersion=35")
+          import tomllib
+          p = tomllib.loads(Path("crates/columbia-app/Cargo.toml").read_text())
+          android = p["package"]["metadata"]["android"]
+          sdk = android["sdk"]
+          app = android["application"]
+          activities = app.get("activity", [])
+          assert "manifest_override" not in android, "Custom manifest override must be disabled so cargo-apk2 generates SDK metadata from Cargo.toml."
+          assert sdk.get("min_sdk_version") == 24, f"Wrong min SDK: {sdk.get('min_sdk_version')}"
+          assert sdk.get("target_sdk_version") == 35, f"Wrong target SDK: {sdk.get('target_sdk_version')}"
+          assert any(a.get("name") == "android.app.NativeActivity" for a in activities), "NativeActivity is missing from generated manifest metadata."
+          assert app.get("icon") == "@mipmap/ic_launcher", "Launcher icon metadata missing."
+          print("CARGO_APK2_MANIFEST_MODE=GENERATED")
+          print("CARGO_APK2_SDK_METADATA=PASS minSdkVersion=24 targetSdkVersion=35")
+          print("CARGO_APK2_NATIVE_ACTIVITY=PASS")
           PY
-          echo "Manifest override now explicitly declares minSdkVersion 24 and targetSdkVersion 35."
 
       - name: Install Rust stable and Android ARM64 target
         uses: dtolnay/rust-toolchain@stable
@@ -200,10 +152,11 @@ jobs:
           echo "SIGNING_KEY_RESTORE=PASS"
 
       - name: Build and inspect final Android APK
+        working-directory: Columbia_Engine_0.3.2
         shell: bash
         run: |
           set -euo pipefail
-          bash Columbia_Engine_0.3.2/scripts/build-android-apk.sh
+          bash scripts/build-android-apk.sh
           echo "APK_BUILD_AND_FINAL_MANIFEST_CHECK=PASS"
 
       - name: Upload verified APK and diagnostics
