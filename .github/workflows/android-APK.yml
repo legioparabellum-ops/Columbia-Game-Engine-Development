@@ -276,6 +276,32 @@ jobs:
       - name: Install cargo-apk2
         run: cargo install --locked cargo-apk2@1.5.0
 
+      - name: Restore existing Columbia release keystore
+        shell: bash
+        env:
+          COLUMBIA_KEYSTORE_BASE64: ${{ secrets.COLUMBIA_KEYSTORE_BASE64 }}
+          COLUMBIA_KEYSTORE_PASSWORD: ${{ secrets.COLUMBIA_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${COLUMBIA_KEYSTORE_BASE64:-}" ]]; then
+            echo "ERROR: GitHub Secret COLUMBIA_KEYSTORE_BASE64 is missing or unavailable to this job." >&2
+            exit 1
+          fi
+          if [[ -z "${COLUMBIA_KEYSTORE_PASSWORD:-}" ]]; then
+            echo "ERROR: GitHub Secret COLUMBIA_KEYSTORE_PASSWORD is missing or unavailable to this job." >&2
+            exit 1
+          fi
+          SIGNING_DIR="$RUNNER_TEMP/columbia-signing"
+          mkdir -p "$SIGNING_DIR"
+          chmod 700 "$SIGNING_DIR"
+          KEYSTORE_PATH="$SIGNING_DIR/columbia-release.p12"
+          printf '%s' "$COLUMBIA_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          test -s "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+          echo "CARGO_APK_RELEASE_KEYSTORE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+          echo "CARGO_APK_RELEASE_KEYSTORE_PASSWORD=$COLUMBIA_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "Existing Columbia release keystore restored securely."
+
       - name: Build, align, sign and validate APK
         run: bash Columbia_Engine_0.3.0/scripts/build-android-apk.sh
 
