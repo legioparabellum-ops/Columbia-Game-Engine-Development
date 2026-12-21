@@ -306,8 +306,21 @@ jobs:
         run: bash Columbia_Engine_0.3.0/scripts/build-android-apk.sh
 
       - name: Upload installable Android APK
+        id: upload-apk
         uses: actions/upload-artifact@v4
         with:
           name: Columbia-Studio-0.3.0-Android-ARM64-APK
           path: Columbia_Engine_0.3.0/dist/Columbia-Studio-0.3.0-Android-arm64.apk
           if-no-files-found: error
+          retention-days: 30
+
+      - name: Print direct APK artifact download link
+        shell: bash
+        env:
+          APK_ARTIFACT_URL: ${{ steps.upload-apk.outputs.artifact-url }}
+        run: |
+          echo ""
+          echo "=============================================="
+          echo "COLUMBIA ANDROID APK ARTIFACT DOWNLOAD"
+          echo "$APK_ARTIFACT_URL"
+          echo "=============================================="
