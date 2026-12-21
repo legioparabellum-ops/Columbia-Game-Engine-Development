@@ -27,7 +27,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          echo 'COLUMBIA_034_WORKFLOW_REVISION=2026-12-21-STUDIO-RESTORATION-ENGINE-FOUNDATION-R1'
+          echo 'COLUMBIA_034_WORKFLOW_REVISION=2026-12-21-STUDIO-RESTORATION-ENGINE-FOUNDATION-R2'
           echo "Repository: $GITHUB_REPOSITORY"
           echo "Branch/ref: $GITHUB_REF"
           echo "Commit: $GITHUB_SHA"
@@ -89,6 +89,9 @@ jobs:
           assert "manifest_override" not in android, "Custom manifest override must be disabled so cargo-apk2 generates SDK metadata from Cargo.toml."
           assert sdk.get("min_sdk_version") == 24, f"Wrong min SDK: {sdk.get('min_sdk_version')}"
           assert sdk.get("target_sdk_version") == 35, f"Wrong target SDK: {sdk.get('target_sdk_version')}"
+          expected_apk_name = "Columbia-Studio-0.3.4-Android-arm64"
+          actual_apk_name = android.get("apk_name")
+          assert actual_apk_name == expected_apk_name, f"APK filename metadata mismatch: expected {expected_apk_name}, found {actual_apk_name}"
           assert any(a.get("name") == "android.app.NativeActivity" for a in activities), "NativeActivity is missing from generated manifest metadata."
           assert app.get("icon") == "@mipmap/ic_launcher", "Launcher icon metadata missing."
           print("CARGO_APK2_MANIFEST_MODE=GENERATED")
