@@ -23,26 +23,67 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Diagnose repository contents and extract source
+      - name: Find and safely extract Columbia source ZIP
         shell: bash
         run: |
-          echo "Repository root:"
-          pwd
-          echo "Top-level contents:"
-          ls -la
-          echo "Searching for the Columbia source ZIP:"
-          find . -type f -name 'Columbia_Engine_0.3.0_GitHub_Source.zip' -print
-          ZIP_PATH="$(find . -type f -name 'Columbia_Engine_0.3.0_GitHub_Source.zip' -print -quit)"
-          if [[ -z "$ZIP_PATH" ]]; then
-            echo "ERROR: The source ZIP is not present in the checked-out Git repository."
-            echo "Files visible to this job:"
-            find . -maxdepth 4 -type f -print | sort
-            exit 1
-          fi
-          echo "Extracting: $ZIP_PATH"
-          python -c "import sys, zipfile; z=zipfile.ZipFile(sys.argv[1]); z.extractall('.')" "$ZIP_PATH"
-          test -f Columbia_Engine_0.3.0/scripts/validate_package.py
-          test -f Columbia_Engine_0.3.0/Cargo.toml
+          python - <<'PY'
+          from pathlib import Path
+          import hashlib
+          import re
+          import zipfile
+
+          root = Path.cwd()
+          pattern = re.compile(r"^Columbia_Engine_0\.3\.0_GitHub_Source(?:\(\d+\))?\.zip$", re.IGNORECASE)
+          candidates = sorted(p for p in root.rglob("*.zip") if pattern.fullmatch(p.name))
+
+          if not candidates:
+              print("ERROR: No Columbia 0.3.0 source ZIP was found in the checked-out repository.")
+              print("Repository root:", root)
+              print("ZIP files visible to this job:")
+              for path in sorted(root.rglob("*.zip")):
+                  print(" -", path.relative_to(root))
+              raise SystemExit(1)
+
+          hashes = {}
+          for path in candidates:
+              digest = hashlib.sha256(path.read_bytes()).hexdigest()
+              hashes.setdefault(digest, []).append(path)
+
+          if len(hashes) > 1:
+              print("ERROR: Multiple differently-versioned/source ZIP contents were found. Refusing to guess:")
+              for path in candidates:
+                  print(" -", path.relative_to(root), hashlib.sha256(path.read_bytes()).hexdigest())
+              raise SystemExit(1)
+
+          selected = candidates[0]
+          print("Using source archive:", selected.relative_to(root))
+          if len(candidates) > 1:
+              print(f"Found {len(candidates)} copies with identical contents; using the first. No older/different copy will be selected.")
+
+          destination = root / "Columbia_Engine_0.3.0"
+          if destination.exists():
+              import shutil
+              shutil.rmtree(destination)
+
+          with zipfile.ZipFile(selected) as archive:
+              bad_member = archive.testzip()
+              if bad_member:
+                  raise SystemExit(f"ERROR: ZIP integrity check failed at {bad_member}")
+              for member in archive.infolist():
+                  target = (root / member.filename).resolve()
+                  if root.resolve() not in target.parents and target != root.resolve():
+                      raise SystemExit(f"ERROR: Unsafe ZIP member path: {member.filename}")
+              archive.extractall(root)
+
+          required = [
+              destination / "Cargo.toml",
+              destination / "scripts" / "validate_package.py",
+          ]
+          missing = [str(path.relative_to(root)) for path in required if not path.is_file()]
+          if missing:
+              raise SystemExit("ERROR: Extracted source is incomplete; missing: " + ", ".join(missing))
+          print("Source extraction and required-file checks passed.")
+          PY
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -81,25 +122,52 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Diagnose repository contents and extract source
+      - name: Find and safely extract Columbia source ZIP
         shell: bash
         run: |
-          echo "Repository root:"
-          pwd
-          echo "Top-level contents:"
-          ls -la
-          echo "Searching for the Columbia source ZIP:"
-          find . -type f -name 'Columbia_Engine_0.3.0_GitHub_Source.zip' -print
-          ZIP_PATH="$(find . -type f -name 'Columbia_Engine_0.3.0_GitHub_Source.zip' -print -quit)"
-          if [[ -z "$ZIP_PATH" ]]; then
-            echo "ERROR: The source ZIP is not present in the checked-out Git repository."
-            echo "Files visible to this job:"
-            find . -maxdepth 4 -type f -print | sort
-            exit 1
-          fi
-          echo "Extracting: $ZIP_PATH"
-          python -c "import sys, zipfile; z=zipfile.ZipFile(sys.argv[1]); z.extractall('.')" "$ZIP_PATH"
-          test -f Columbia_Engine_0.3.0/scripts/build-android-native.sh
+          python - <<'PY'
+          from pathlib import Path
+          import hashlib
+          import re
+          import zipfile
+
+          root = Path.cwd()
+          pattern = re.compile(r"^Columbia_Engine_0\.3\.0_GitHub_Source(?:\(\d+\))?\.zip$", re.IGNORECASE)
+          candidates = sorted(p for p in root.rglob("*.zip") if pattern.fullmatch(p.name))
+          if not candidates:
+              print("ERROR: No Columbia 0.3.0 source ZIP found.")
+              for path in sorted(root.rglob("*.zip")):
+                  print(" -", path.relative_to(root))
+              raise SystemExit(1)
+          hashes = {hashlib.sha256(p.read_bytes()).hexdigest() for p in candidates}
+          if len(hashes) > 1:
+              print("ERROR: Multiple different Columbia source ZIPs found; refusing to guess:")
+              for path in candidates:
+                  print(" -", path.relative_to(root), hashlib.sha256(path.read_bytes()).hexdigest())
+              raise SystemExit(1)
+          selected = candidates[0]
+          print("Using:", selected.relative_to(root))
+          if len(candidates) > 1:
+              print(f"{len(candidates)} identical copies found; using the first.")
+          destination = root / "Columbia_Engine_0.3.0"
+          if destination.exists():
+              import shutil
+              shutil.rmtree(destination)
+          with zipfile.ZipFile(selected) as archive:
+              bad_member = archive.testzip()
+              if bad_member:
+                  raise SystemExit(f"ZIP integrity check failed: {bad_member}")
+              for member in archive.infolist():
+                  target = (root / member.filename).resolve()
+                  if root.resolve() not in target.parents and target != root.resolve():
+                      raise SystemExit(f"Unsafe ZIP member path: {member.filename}")
+              archive.extractall(root)
+          required = [destination / "scripts" / "build-android-native.sh"]
+          missing = [str(p.relative_to(root)) for p in required if not p.is_file()]
+          if missing:
+              raise SystemExit("Extracted source missing: " + ", ".join(missing))
+          print("Android native build script found.")
+          PY
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -142,25 +210,52 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Diagnose repository contents and extract source
+      - name: Find and safely extract Columbia source ZIP
         shell: bash
         run: |
-          echo "Repository root:"
-          pwd
-          echo "Top-level contents:"
-          ls -la
-          echo "Searching for the Columbia source ZIP:"
-          find . -type f -name 'Columbia_Engine_0.3.0_GitHub_Source.zip' -print
-          ZIP_PATH="$(find . -type f -name 'Columbia_Engine_0.3.0_GitHub_Source.zip' -print -quit)"
-          if [[ -z "$ZIP_PATH" ]]; then
-            echo "ERROR: The source ZIP is not present in the checked-out Git repository."
-            echo "Files visible to this job:"
-            find . -maxdepth 4 -type f -print | sort
-            exit 1
-          fi
-          echo "Extracting: $ZIP_PATH"
-          python -c "import sys, zipfile; z=zipfile.ZipFile(sys.argv[1]); z.extractall('.')" "$ZIP_PATH"
-          test -f Columbia_Engine_0.3.0/scripts/build-android-apk.sh
+          python - <<'PY'
+          from pathlib import Path
+          import hashlib
+          import re
+          import zipfile
+
+          root = Path.cwd()
+          pattern = re.compile(r"^Columbia_Engine_0\.3\.0_GitHub_Source(?:\(\d+\))?\.zip$", re.IGNORECASE)
+          candidates = sorted(p for p in root.rglob("*.zip") if pattern.fullmatch(p.name))
+          if not candidates:
+              print("ERROR: No Columbia 0.3.0 source ZIP found.")
+              for path in sorted(root.rglob("*.zip")):
+                  print(" -", path.relative_to(root))
+              raise SystemExit(1)
+          hashes = {hashlib.sha256(p.read_bytes()).hexdigest() for p in candidates}
+          if len(hashes) > 1:
+              print("ERROR: Multiple different Columbia source ZIPs found; refusing to guess:")
+              for path in candidates:
+                  print(" -", path.relative_to(root), hashlib.sha256(path.read_bytes()).hexdigest())
+              raise SystemExit(1)
+          selected = candidates[0]
+          print("Using:", selected.relative_to(root))
+          if len(candidates) > 1:
+              print(f"{len(candidates)} identical copies found; using the first.")
+          destination = root / "Columbia_Engine_0.3.0"
+          if destination.exists():
+              import shutil
+              shutil.rmtree(destination)
+          with zipfile.ZipFile(selected) as archive:
+              bad_member = archive.testzip()
+              if bad_member:
+                  raise SystemExit(f"ZIP integrity check failed: {bad_member}")
+              for member in archive.infolist():
+                  target = (root / member.filename).resolve()
+                  if root.resolve() not in target.parents and target != root.resolve():
+                      raise SystemExit(f"Unsafe ZIP member path: {member.filename}")
+              archive.extractall(root)
+          required = [destination / "scripts" / "build-android-apk.sh"]
+          missing = [str(p.relative_to(root)) for p in required if not p.is_file()]
+          if missing:
+              raise SystemExit("Extracted source missing: " + ", ".join(missing))
+          print("Android APK build script found.")
+          PY
 
       - uses: dtolnay/rust-toolchain@stable
         with:
