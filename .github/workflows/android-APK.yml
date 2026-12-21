@@ -1,4 +1,3 @@
-
 name: Columbia Cross-Platform CI and Android APK
 
 on:
@@ -21,6 +20,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+
+      - name: Extract Columbia source package
+        shell: bash
+        run: |
+          python -c "import zipfile; z=zipfile.ZipFile('Columbia_Engine_0.3.0_GitHub_Source.zip'); z.extractall('.')"
+          test -f Columbia_Engine_0.3.0/scripts/validate_package.py
+          test -f Columbia_Engine_0.3.0/Cargo.toml
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -57,6 +63,11 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Extract Columbia source package
+        run: |
+          python -c "import zipfile; z=zipfile.ZipFile('Columbia_Engine_0.3.0_GitHub_Source.zip'); z.extractall('.')"
+          test -f Columbia_Engine_0.3.0/scripts/build-android-native.sh
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
@@ -74,10 +85,6 @@ jobs:
 
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --locked
-
-      - name: Validate source package
-        working-directory: Columbia_Engine_0.3.0
-        run: python scripts/validate_package.py
 
       - name: Build Android ARM64 native library
         run: bash Columbia_Engine_0.3.0/scripts/build-android-native.sh
@@ -99,6 +106,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+
+      - name: Extract Columbia source package
+        run: |
+          python -c "import zipfile; z=zipfile.ZipFile('Columbia_Engine_0.3.0_GitHub_Source.zip'); z.extractall('.')"
+          test -f Columbia_Engine_0.3.0/scripts/build-android-apk.sh
 
       - uses: dtolnay/rust-toolchain@stable
         with:
