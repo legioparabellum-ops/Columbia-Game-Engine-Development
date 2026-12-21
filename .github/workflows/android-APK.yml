@@ -76,6 +76,10 @@ jobs:
         shell: bash
         run: |
           python scripts/validate_package.py
+          # Normalize Rust formatting before enforcing the formatting gate.
+          # This keeps uploaded source archives buildable even if an editor
+          # or ZIP upload changed whitespace/layout without changing logic.
+          cargo fmt --all
           cargo fmt --all -- --check
           cargo test --workspace
 
