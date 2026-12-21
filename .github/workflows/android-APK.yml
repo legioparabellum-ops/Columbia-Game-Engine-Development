@@ -29,10 +29,10 @@ jobs:
           import zipfile
 
           root = Path.cwd()
-          pattern = re.compile(r"^Columbia_Engine_0\.3\.1_GitHub_Source(?:\(\d+\))?\.zip$", re.IGNORECASE)
+          pattern = re.compile(r"^Columbia_Engine_0\.3\.1_GitHub_Source(?:_[A-Za-z0-9_-]+)?(?:\(\d+\))?\.zip$", re.IGNORECASE)
           candidates = sorted(p for p in root.rglob("*.zip") if pattern.fullmatch(p.name))
           if not candidates:
-              print("ERROR: No Columbia 0.3.1 source ZIP found.")
+              print("ERROR: No Columbia 0.3.1 source ZIP found. Accepted names include the standard name, named variants such as _FORMAT_FIX, and GitHub duplicate suffixes like (1).")
               for path in sorted(root.rglob("*.zip")):
                   print(" -", path.relative_to(root))
               raise SystemExit(1)
