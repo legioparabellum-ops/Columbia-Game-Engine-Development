@@ -1,4 +1,4 @@
-name: Columbia Engine 0.3.1 Android ARM64 APK
+name: Columbia Engine 0.3.2 Android ARM64 APK
 
 on:
   push:
@@ -19,36 +19,34 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Find and safely extract Columbia source ZIP
+      - name: Find and safely extract Columbia 0.3.2 source ZIP
         shell: bash
         run: |
           python - <<'PY'
           from pathlib import Path
           import hashlib
           import re
+          import shutil
           import zipfile
 
           root = Path.cwd()
-          pattern = re.compile(r"^Columbia_Engine_0\.3\.1_GitHub_Source(?:_[A-Za-z0-9_-]+)?(?:\(\d+\))?\.zip$", re.IGNORECASE)
+          pattern = re.compile(r"^Columbia_Engine_0\.3\.2_GitHub_Source(?:_[A-Za-z0-9_-]+)?(?:\(\d+\))?\.zip$", re.IGNORECASE)
           candidates = sorted(p for p in root.rglob("*.zip") if pattern.fullmatch(p.name))
           if not candidates:
-              print("ERROR: No Columbia 0.3.1 source ZIP found. Accepted names include the standard name, named variants such as _FORMAT_FIX, and GitHub duplicate suffixes like (1).")
+              print("ERROR: No Columbia 0.3.2 source ZIP found. Upload the complete source ZIP beside this workflow.")
               for path in sorted(root.rglob("*.zip")):
                   print(" -", path.relative_to(root))
               raise SystemExit(1)
           hashes = {hashlib.sha256(p.read_bytes()).hexdigest() for p in candidates}
-          if len(hashes) > 1:
+          if len(hashes) != 1:
               print("ERROR: Multiple different Columbia source ZIPs found; refusing to guess:")
               for path in candidates:
                   print(" -", path.relative_to(root), hashlib.sha256(path.read_bytes()).hexdigest())
               raise SystemExit(1)
           selected = candidates[0]
           print("Using:", selected.relative_to(root))
-          if len(candidates) > 1:
-              print(f"{len(candidates)} identical copies found; using the first.")
-          destination = root / "Columbia_Engine_0.3.1"
+          destination = root / "Columbia_Engine_0.3.2"
           if destination.exists():
-              import shutil
               shutil.rmtree(destination)
           with zipfile.ZipFile(selected) as archive:
               bad_member = archive.testzip()
@@ -59,11 +57,9 @@ jobs:
                   if root.resolve() not in target.parents and target != root.resolve():
                       raise SystemExit(f"Unsafe ZIP member path: {member.filename}")
               archive.extractall(root)
-          required = [destination / "scripts" / "build-android-apk.sh"]
-          missing = [str(p.relative_to(root)) for p in required if not p.is_file()]
-          if missing:
-              raise SystemExit("Extracted source missing: " + ", ".join(missing))
-          print("Android APK build script found.")
+          if not (destination / "scripts/build-android-apk.sh").is_file():
+              raise SystemExit("Extracted source is missing the Android APK build script.")
+          print("Source archive extracted and integrity checked.")
           PY
 
       - uses: dtolnay/rust-toolchain@stable
@@ -71,14 +67,11 @@ jobs:
           components: rustfmt
           targets: aarch64-linux-android
 
-      - name: Run source validation and Rust tests
-        working-directory: Columbia_Engine_0.3.1
+      - name: Validate source, format Rust and run tests
+        working-directory: Columbia_Engine_0.3.2
         shell: bash
         run: |
           python scripts/validate_package.py
-          # Normalize Rust formatting before enforcing the formatting gate.
-          # This keeps uploaded source archives buildable even if an editor
-          # or ZIP upload changed whitespace/layout without changing logic.
           cargo fmt --all
           cargo fmt --all -- --check
           cargo test --workspace
@@ -88,14 +81,14 @@ jobs:
         with:
           packages: 'platform-tools'
 
-      - name: Install Android SDK build tools and NDK
+      - name: Install Android SDK platform, build tools and NDK
         shell: bash
         run: |
-          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018"
+          sdkmanager "platforms;android-35" "build-tools;36.0.0" "ndk;27.2.12479018"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
           echo "$ANDROID_HOME/build-tools/36.0.0" >> "$GITHUB_PATH"
 
-      - name: Install cargo-apk2
+      - name: Install pinned cargo-apk2
         run: cargo install --locked cargo-apk2@1.5.0
 
       - name: Restore existing Columbia release keystore
@@ -122,17 +115,20 @@ jobs:
           chmod 600 "$KEYSTORE_PATH"
           echo "CARGO_APK_RELEASE_KEYSTORE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
           echo "CARGO_APK_RELEASE_KEYSTORE_PASSWORD=$COLUMBIA_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
-          echo "Existing Columbia release keystore restored securely."
+          echo "Existing Columbia signing keystore restored securely."
 
-      - name: Build, align, sign and validate APK
-        run: bash Columbia_Engine_0.3.1/scripts/build-android-apk.sh
+      - name: Build and verify installable APK
+        run: bash Columbia_Engine_0.3.2/scripts/build-android-apk.sh
 
-      - name: Upload installable Android APK
+      - name: Upload Android APK and verification manifest
         id: upload-apk
         uses: actions/upload-artifact@v4
         with:
-          name: Columbia-Studio-0.3.1-Android-ARM64-APK
-          path: Columbia_Engine_0.3.1/dist/Columbia-Studio-0.3.1-Android-arm64.apk
+          name: Columbia-Studio-0.3.2-Android-ARM64-APK
+          path: |
+            Columbia_Engine_0.3.2/dist/Columbia-Studio-0.3.2-Android-arm64.apk
+            Columbia_Engine_0.3.2/dist/release-manifest.json
+            Columbia_Engine_0.3.2/dist/apk-badging.txt
           if-no-files-found: error
           retention-days: 30
 
@@ -143,6 +139,6 @@ jobs:
         run: |
           echo ""
           echo "=============================================="
-          echo "COLUMBIA ANDROID APK ARTIFACT DOWNLOAD"
+          echo "COLUMBIA 0.3.2 ANDROID APK ARTIFACT DOWNLOAD"
           echo "$APK_ARTIFACT_URL"
           echo "=============================================="
