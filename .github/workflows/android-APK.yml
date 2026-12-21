@@ -15,16 +15,32 @@ jobs:
     runs-on: ${{ matrix.os }}
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Check out repository
+        uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
+      - name: Set up Python
+        uses: actions/setup-python@v5
         with:
           python-version: '3.12'
 
-      - name: Extract Columbia source package
+      - name: Diagnose repository contents and extract source
         shell: bash
         run: |
-          python -c "import zipfile; z=zipfile.ZipFile('Columbia_Engine_0.3.0_GitHub_Source.zip'); z.extractall('.')"
+          echo "Repository root:"
+          pwd
+          echo "Top-level contents:"
+          ls -la
+          echo "Searching for the Columbia source ZIP:"
+          find . -type f -name 'Columbia_Engine_0.3.0_GitHub_Source.zip' -print
+          ZIP_PATH="$(find . -type f -name 'Columbia_Engine_0.3.0_GitHub_Source.zip' -print -quit)"
+          if [[ -z "$ZIP_PATH" ]]; then
+            echo "ERROR: The source ZIP is not present in the checked-out Git repository."
+            echo "Files visible to this job:"
+            find . -maxdepth 4 -type f -print | sort
+            exit 1
+          fi
+          echo "Extracting: $ZIP_PATH"
+          python -c "import sys, zipfile; z=zipfile.ZipFile(sys.argv[1]); z.extractall('.')" "$ZIP_PATH"
           test -f Columbia_Engine_0.3.0/scripts/validate_package.py
           test -f Columbia_Engine_0.3.0/Cargo.toml
 
@@ -57,15 +73,32 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Check out repository
+        uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
+      - name: Set up Python
+        uses: actions/setup-python@v5
         with:
           python-version: '3.12'
 
-      - name: Extract Columbia source package
+      - name: Diagnose repository contents and extract source
+        shell: bash
         run: |
-          python -c "import zipfile; z=zipfile.ZipFile('Columbia_Engine_0.3.0_GitHub_Source.zip'); z.extractall('.')"
+          echo "Repository root:"
+          pwd
+          echo "Top-level contents:"
+          ls -la
+          echo "Searching for the Columbia source ZIP:"
+          find . -type f -name 'Columbia_Engine_0.3.0_GitHub_Source.zip' -print
+          ZIP_PATH="$(find . -type f -name 'Columbia_Engine_0.3.0_GitHub_Source.zip' -print -quit)"
+          if [[ -z "$ZIP_PATH" ]]; then
+            echo "ERROR: The source ZIP is not present in the checked-out Git repository."
+            echo "Files visible to this job:"
+            find . -maxdepth 4 -type f -print | sort
+            exit 1
+          fi
+          echo "Extracting: $ZIP_PATH"
+          python -c "import sys, zipfile; z=zipfile.ZipFile(sys.argv[1]); z.extractall('.')" "$ZIP_PATH"
           test -f Columbia_Engine_0.3.0/scripts/build-android-native.sh
 
       - uses: dtolnay/rust-toolchain@stable
@@ -101,15 +134,32 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Check out repository
+        uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
+      - name: Set up Python
+        uses: actions/setup-python@v5
         with:
           python-version: '3.12'
 
-      - name: Extract Columbia source package
+      - name: Diagnose repository contents and extract source
+        shell: bash
         run: |
-          python -c "import zipfile; z=zipfile.ZipFile('Columbia_Engine_0.3.0_GitHub_Source.zip'); z.extractall('.')"
+          echo "Repository root:"
+          pwd
+          echo "Top-level contents:"
+          ls -la
+          echo "Searching for the Columbia source ZIP:"
+          find . -type f -name 'Columbia_Engine_0.3.0_GitHub_Source.zip' -print
+          ZIP_PATH="$(find . -type f -name 'Columbia_Engine_0.3.0_GitHub_Source.zip' -print -quit)"
+          if [[ -z "$ZIP_PATH" ]]; then
+            echo "ERROR: The source ZIP is not present in the checked-out Git repository."
+            echo "Files visible to this job:"
+            find . -maxdepth 4 -type f -print | sort
+            exit 1
+          fi
+          echo "Extracting: $ZIP_PATH"
+          python -c "import sys, zipfile; z=zipfile.ZipFile(sys.argv[1]); z.extractall('.')" "$ZIP_PATH"
           test -f Columbia_Engine_0.3.0/scripts/build-android-apk.sh
 
       - uses: dtolnay/rust-toolchain@stable
