@@ -27,7 +27,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          echo 'COLUMBIA_032_WORKFLOW_REVISION=2026-12-21-CARGO-MANIFEST-R2'
+          echo 'COLUMBIA_032_WORKFLOW_REVISION=2026-12-21-APK-BADGING-FIX-R3'
           echo "Repository: $GITHUB_REPOSITORY"
           echo "Branch/ref: $GITHUB_REF"
           echo "Commit: $GITHUB_SHA"
