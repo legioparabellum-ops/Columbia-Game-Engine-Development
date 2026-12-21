@@ -49,7 +49,7 @@ jobs:
           from pathlib import Path
           import hashlib, re, shutil, zipfile
           root = Path.cwd().resolve()
-          pattern = re.compile(r"^Columbia_Engine_0\.3\.2_GitHub_Source(?:_[A-Za-z0-9_-]+)?(?:\(\d+\))?\.zip$", re.IGNORECASE)
+          pattern = re.compile(r"^Columbia_Engine_0\.3\.3_GitHub_Source(?:_[A-Za-z0-9_-]+)?(?:\(\d+\))?\.zip$", re.IGNORECASE)
           candidates = sorted(p for p in root.rglob("*.zip") if pattern.fullmatch(p.name))
           if len(candidates) != 1:
               print("ERROR: Expected exactly one Columbia 0.3.3 source ZIP; found:")
