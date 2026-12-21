@@ -62,6 +62,13 @@ jobs:
           print("Source archive extracted and integrity checked.")
           PY
 
+      - name: Verify explicit Android SDK declarations in manifest override
+        working-directory: Columbia_Engine_0.3.2
+        shell: bash
+        run: |
+          grep -Eq '<uses-sdk[[:space:]]+android:minSdkVersion="24"[[:space:]]+android:targetSdkVersion="35"' android/AndroidManifest.xml
+          echo "Manifest override explicitly declares minSdkVersion 24 and targetSdkVersion 35."
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
