@@ -1,174 +1,91 @@
-name: Columbia Engine 0.2.20 - Android APK Diagnostics
-
+name: Columbia Cross-Platform CI and Android APK
 on:
-  workflow_dispatch:
   push:
-    paths:
-      - 'Columbia_Engine_0.2.14_GitHub_Source*.zip'
-      - '.github/workflows/android-apk.yml'
-
-permissions:
-  contents: read
-
+  pull_request:
+  workflow_dispatch:
 jobs:
-  build-android-apk:
-    name: Validate, build and sign Android ARM64 APK
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
+  validate-and-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v5
-
-      - name: Initialize diagnostic logs
-        shell: bash
-        run: |
-          mkdir -p "$RUNNER_TEMP/columbia-diagnostics"
-          echo "COLUMBIA_DIAGNOSTICS=$RUNNER_TEMP/columbia-diagnostics" >> "$GITHUB_ENV"
-
-      - name: Set up Python
-        uses: actions/setup-python@v6
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-
-      - name: Locate and extract Columbia source archive
-        shell: bash
-        run: |
-          set -euo pipefail
-          SOURCE_ARCHIVE=$(python - <<'PY'
-          from pathlib import Path
-          import re
-          files = list(Path('.').rglob('Columbia_Engine_0.2.14_GitHub_Source*.zip'))
-          if not files:
-              raise SystemExit('No Columbia source ZIP found')
-          def stamp(path):
-              match = re.search(r'\((\d{8}-\d{6})\)\.zip$', path.name)
-              return match.group(1) if match else '00000000-000000'
-          print(max(files, key=lambda path: (stamp(path), path.name)).resolve())
-          PY
-          )
-          mkdir -p "$RUNNER_TEMP/columbia-source"
-          unzip -t "$SOURCE_ARCHIVE"
-          unzip -q "$SOURCE_ARCHIVE" -d "$RUNNER_TEMP/columbia-source"
-          ROOT="$RUNNER_TEMP/columbia-source/Columbia_Engine_0.2.14"
-          test -f "$ROOT/Cargo.toml"
-          echo "COLUMBIA_ROOT=$ROOT" >> "$GITHUB_ENV"
-          echo "Selected source archive: $SOURCE_ARCHIVE"
-
-      - name: Install Rust and Android target
-        uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
+      - name: Structural package validation
+        run: python scripts/validate_package.py
+      - name: Rust formatting
+        run: cargo fmt --all -- --check
+      - name: Compile workspace
+        run: cargo check --workspace
+      - name: Run tests
+        run: cargo test --workspace
+      - name: Build native desktop release
+        run: cargo build --workspace --release
+
+  android-arm64:
+    name: Android ARM64 native compile
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
           targets: aarch64-linux-android
-
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
-
-      - name: Install Android SDK platform and NDK
+        uses: android-actions/setup-android@v3
+      - name: Install Android NDK
         shell: bash
         run: |
-          set -euo pipefail
-          sdkmanager "platform-tools" "platforms;android-36" "build-tools;37.0.0" "ndk;28.2.13676358"
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
-
-      - name: Validate source and Android splash resources
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd "$COLUMBIA_ROOT"
-          python scripts/validate_package.py
-          if grep -R 'android:postSplashScreenTheme' android-res; then
-            echo 'Invalid Android framework splash attribute remains.'
-            exit 1
-          fi
-          echo 'Android splash theme namespace check passed.'
-
-      - name: Format Rust workspace
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd "$COLUMBIA_ROOT"
-          cargo fmt --all
-          cargo fmt --all -- --check
-
-      - name: Install cargo-apk2
-        shell: bash
-        run: cargo install cargo-apk2 --version 1.6.0 --locked
-
-      - name: Prepare protected signing key
-        shell: bash
-        env:
-          COLUMBIA_KEYSTORE_BASE64: ${{ secrets.COLUMBIA_KEYSTORE_BASE64 }}
-        run: |
-          set -euo pipefail
-          if [ -z "${COLUMBIA_KEYSTORE_BASE64:-}" ]; then
-            echo 'Missing repository secret COLUMBIA_KEYSTORE_BASE64'
-            exit 1
-          fi
-          mkdir -p "$RUNNER_TEMP/columbia-signing"
-          printf '%s' "$COLUMBIA_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/columbia-signing/columbia-release.p12"
-          chmod 600 "$RUNNER_TEMP/columbia-signing/columbia-release.p12"
-          test -s "$RUNNER_TEMP/columbia-signing/columbia-release.p12"
-          echo "COLUMBIA_KEYSTORE_PATH=$RUNNER_TEMP/columbia-signing/columbia-release.p12" >> "$GITHUB_ENV"
-
-      - name: Compile Columbia workspace
-        shell: bash
-        env:
-          RUST_BACKTRACE: full
-        run: |
-          set -o pipefail
-          cd "$COLUMBIA_ROOT"
-          cargo check --workspace --verbose 2>&1 | tee "$COLUMBIA_DIAGNOSTICS/cargo-check.log"
-
-      - name: Run Columbia automated tests
-        shell: bash
-        env:
-          RUST_BACKTRACE: full
-        run: |
-          set -o pipefail
-          cd "$COLUMBIA_ROOT"
-          cargo test --workspace --verbose 2>&1 | tee "$COLUMBIA_DIAGNOSTICS/cargo-test.log"
-
-      - name: Build and sign Columbia Android APK
-        shell: bash
-        env:
-          CARGO_APK_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.COLUMBIA_KEYSTORE_PASSWORD }}
-          RUST_BACKTRACE: full
-        run: |
-          set -o pipefail
-          if [ -z "${CARGO_APK_RELEASE_KEYSTORE_PASSWORD:-}" ]; then
-            echo 'Missing repository secret COLUMBIA_KEYSTORE_PASSWORD'
-            exit 1
-          fi
-          export CARGO_APK_RELEASE_KEYSTORE="$COLUMBIA_KEYSTORE_PATH"
-          cd "$COLUMBIA_ROOT"
-          cargo apk2 build -p columbia-app --target aarch64-linux-android --lib --release 2>&1 | tee "$COLUMBIA_DIAGNOSTICS/apk-build.log"
-
-      - name: Verify APK package and signature
-        shell: bash
-        run: |
-          set -euo pipefail
-          APK=$(find "$COLUMBIA_ROOT/target" -type f -name '*.apk' ! -iname '*unaligned*' -printf '%s %p\n' | sort -nr | head -n1 | cut -d' ' -f2-)
-          test -n "$APK"
-          unzip -t "$APK" 2>&1 | tee "$COLUMBIA_DIAGNOSTICS/apk-zip-verification.log"
-          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner -print | sort -V | tail -n1)
-          test -n "$APKSIGNER"
-          "$APKSIGNER" verify --verbose "$APK" 2>&1 | tee "$COLUMBIA_DIAGNOSTICS/apk-signature-verification.log"
-          mkdir -p "$RUNNER_TEMP/columbia-output"
-          cp "$APK" "$RUNNER_TEMP/columbia-output/Columbia-Studio-Android-0.2.20-arm64.apk"
-
-      - name: Upload signed APK
+          sdkmanager "ndk;27.2.12479018"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+      - name: Validate source package
+        run: python scripts/validate_package.py
+      - name: Build Android ARM64 native library
+        run: ./scripts/build-android-native.sh
+      - name: Upload Android native library
         uses: actions/upload-artifact@v4
         with:
-          name: Columbia-Studio-Android-0.2.20-arm64
-          path: ${{ runner.temp }}/columbia-output/Columbia-Studio-Android-0.2.20-arm64.apk
+          name: columbia-android-arm64-native-0.3.0-dev
+          path: target/aarch64-linux-android/release/libmain.so
           if-no-files-found: error
-          retention-days: 14
 
-      - name: Upload diagnostic logs
-        if: always()
+  android-apk:
+    name: Android ARM64 installable APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - name: Set up Android SDK and NDK
+        uses: android-actions/setup-android@v3
+      - name: Install Android SDK build tools and NDK
+        shell: bash
+        run: |
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          echo "$ANDROID_HOME/build-tools/36.0.0" >> "$GITHUB_PATH"
+      - name: Install cargo-apk2
+        run: cargo install --locked cargo-apk2@1.5.0
+      - name: Build, align, sign and validate APK
+        run: bash scripts/build-android-apk.sh
+      - name: Upload installable Android APK
         uses: actions/upload-artifact@v4
         with:
-          name: Columbia-Android-0.2.20-diagnostics
-          path: ${{ runner.temp }}/columbia-diagnostics/
-          if-no-files-found: warn
-          retention-days: 14
+          name: Columbia-Studio-0.3.0-Android-ARM64-APK
+          path: dist/Columbia-Studio-0.3.0-Android-arm64.apk
+          if-no-files-found: error
