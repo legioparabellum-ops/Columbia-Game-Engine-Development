@@ -27,7 +27,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          echo 'COLUMBIA_032_WORKFLOW_REVISION=2026-12-21-APK-BADGING-FIX-R3'
+          echo 'COLUMBIA_032_WORKFLOW_REVISION=2026-12-21-SHUTTLE-LAUNCHER-INTEGRATION-R1'
           echo "Repository: $GITHUB_REPOSITORY"
           echo "Branch/ref: $GITHUB_REF"
           echo "Commit: $GITHUB_SHA"
@@ -163,11 +163,8 @@ jobs:
         id: upload_apk
         uses: actions/upload-artifact@v4
         with:
-          name: Columbia-Studio-0.3.2-Android-ARM64-APK
-          path: |
-            Columbia_Engine_0.3.2/dist/Columbia-Studio-0.3.2-Android-arm64.apk
-            Columbia_Engine_0.3.2/dist/release-manifest.json
-            Columbia_Engine_0.3.2/dist/apk-badging.txt
+          name: Columbia-Studio-0.3.2-Android-ARM64-Installable-APK
+          path: Columbia_Engine_0.3.2/dist/Columbia-Studio-0.3.2-Android-arm64.apk
           if-no-files-found: error
           retention-days: 30
 
@@ -180,6 +177,8 @@ jobs:
           {
             echo '## Android APK result'
             echo '- APK packaging and manifest validation passed.'
+            echo '- The artifact contains one installable APK file; Android app code and native libraries are packaged inside it.'
+            echo '- After downloading the GitHub artifact ZIP, extract it and tap the `.apk` file to install Columbia Studio.'
             echo '- Required minimum SDK: API 24.'
             echo '- Required target SDK: API 35.'
             echo '- Required native ABI: arm64-v8a.'
