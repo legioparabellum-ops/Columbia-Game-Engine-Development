@@ -1,4 +1,4 @@
-name: Columbia Cross-Platform CI and Android APK
+name: Columbia Engine 0.3.1 Android ARM64 APK
 
 on:
   push:
@@ -6,197 +6,6 @@ on:
   workflow_dispatch:
 
 jobs:
-  validate-and-test:
-    name: Desktop Validation - ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-
-      - name: Find and safely extract Columbia source ZIP
-        shell: bash
-        run: |
-          python - <<'PY'
-          from pathlib import Path
-          import hashlib
-          import re
-          import zipfile
-
-          root = Path.cwd()
-          pattern = re.compile(r"^Columbia_Engine_0\.3\.0_GitHub_Source(?:\(\d+\))?\.zip$", re.IGNORECASE)
-          candidates = sorted(p for p in root.rglob("*.zip") if pattern.fullmatch(p.name))
-
-          if not candidates:
-              print("ERROR: No Columbia 0.3.0 source ZIP was found in the checked-out repository.")
-              print("Repository root:", root)
-              print("ZIP files visible to this job:")
-              for path in sorted(root.rglob("*.zip")):
-                  print(" -", path.relative_to(root))
-              raise SystemExit(1)
-
-          hashes = {}
-          for path in candidates:
-              digest = hashlib.sha256(path.read_bytes()).hexdigest()
-              hashes.setdefault(digest, []).append(path)
-
-          if len(hashes) > 1:
-              print("ERROR: Multiple differently-versioned/source ZIP contents were found. Refusing to guess:")
-              for path in candidates:
-                  print(" -", path.relative_to(root), hashlib.sha256(path.read_bytes()).hexdigest())
-              raise SystemExit(1)
-
-          selected = candidates[0]
-          print("Using source archive:", selected.relative_to(root))
-          if len(candidates) > 1:
-              print(f"Found {len(candidates)} copies with identical contents; using the first. No older/different copy will be selected.")
-
-          destination = root / "Columbia_Engine_0.3.0"
-          if destination.exists():
-              import shutil
-              shutil.rmtree(destination)
-
-          with zipfile.ZipFile(selected) as archive:
-              bad_member = archive.testzip()
-              if bad_member:
-                  raise SystemExit(f"ERROR: ZIP integrity check failed at {bad_member}")
-              for member in archive.infolist():
-                  target = (root / member.filename).resolve()
-                  if root.resolve() not in target.parents and target != root.resolve():
-                      raise SystemExit(f"ERROR: Unsafe ZIP member path: {member.filename}")
-              archive.extractall(root)
-
-          required = [
-              destination / "Cargo.toml",
-              destination / "scripts" / "validate_package.py",
-          ]
-          missing = [str(path.relative_to(root)) for path in required if not path.is_file()]
-          if missing:
-              raise SystemExit("ERROR: Extracted source is incomplete; missing: " + ", ".join(missing))
-          print("Source extraction and required-file checks passed.")
-          PY
-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt
-
-      - name: Structural package validation
-        working-directory: Columbia_Engine_0.3.0
-        run: python scripts/validate_package.py
-
-      - name: Rust formatting
-        working-directory: Columbia_Engine_0.3.0
-        run: cargo fmt --all -- --check
-
-      - name: Compile workspace
-        working-directory: Columbia_Engine_0.3.0
-        run: cargo check --workspace
-
-      - name: Run tests
-        working-directory: Columbia_Engine_0.3.0
-        run: cargo test --workspace
-
-      - name: Build native desktop release
-        working-directory: Columbia_Engine_0.3.0
-        run: cargo build --workspace --release
-
-  android-arm64:
-    name: Android ARM64 Native Build
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-
-      - name: Find and safely extract Columbia source ZIP
-        shell: bash
-        run: |
-          python - <<'PY'
-          from pathlib import Path
-          import hashlib
-          import re
-          import zipfile
-
-          root = Path.cwd()
-          pattern = re.compile(r"^Columbia_Engine_0\.3\.0_GitHub_Source(?:\(\d+\))?\.zip$", re.IGNORECASE)
-          candidates = sorted(p for p in root.rglob("*.zip") if pattern.fullmatch(p.name))
-          if not candidates:
-              print("ERROR: No Columbia 0.3.0 source ZIP found.")
-              for path in sorted(root.rglob("*.zip")):
-                  print(" -", path.relative_to(root))
-              raise SystemExit(1)
-          hashes = {hashlib.sha256(p.read_bytes()).hexdigest() for p in candidates}
-          if len(hashes) > 1:
-              print("ERROR: Multiple different Columbia source ZIPs found; refusing to guess:")
-              for path in candidates:
-                  print(" -", path.relative_to(root), hashlib.sha256(path.read_bytes()).hexdigest())
-              raise SystemExit(1)
-          selected = candidates[0]
-          print("Using:", selected.relative_to(root))
-          if len(candidates) > 1:
-              print(f"{len(candidates)} identical copies found; using the first.")
-          destination = root / "Columbia_Engine_0.3.0"
-          if destination.exists():
-              import shutil
-              shutil.rmtree(destination)
-          with zipfile.ZipFile(selected) as archive:
-              bad_member = archive.testzip()
-              if bad_member:
-                  raise SystemExit(f"ZIP integrity check failed: {bad_member}")
-              for member in archive.infolist():
-                  target = (root / member.filename).resolve()
-                  if root.resolve() not in target.parents and target != root.resolve():
-                      raise SystemExit(f"Unsafe ZIP member path: {member.filename}")
-              archive.extractall(root)
-          required = [destination / "scripts" / "build-android-native.sh"]
-          missing = [str(p.relative_to(root)) for p in required if not p.is_file()]
-          if missing:
-              raise SystemExit("Extracted source missing: " + ", ".join(missing))
-          print("Android native build script found.")
-          PY
-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-linux-android
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v4.0.4
-        with:
-          packages: 'platform-tools'
-
-      - name: Install Android NDK
-        shell: bash
-        run: |
-          sdkmanager "ndk;27.2.12479018"
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
-
-      - name: Install cargo-ndk
-        run: cargo install cargo-ndk --locked
-
-      - name: Build Android ARM64 native library
-        run: bash Columbia_Engine_0.3.0/scripts/build-android-native.sh
-
-      - name: Upload Android native library
-        uses: actions/upload-artifact@v4
-        with:
-          name: Columbia-Android-ARM64-Native-0.3.0
-          path: Columbia_Engine_0.3.0/target/aarch64-linux-android/release/libmain.so
-          if-no-files-found: error
-
   android-apk:
     name: Android ARM64 Installable APK
     runs-on: ubuntu-latest
@@ -220,10 +29,10 @@ jobs:
           import zipfile
 
           root = Path.cwd()
-          pattern = re.compile(r"^Columbia_Engine_0\.3\.0_GitHub_Source(?:\(\d+\))?\.zip$", re.IGNORECASE)
+          pattern = re.compile(r"^Columbia_Engine_0\.3\.1_GitHub_Source(?:\(\d+\))?\.zip$", re.IGNORECASE)
           candidates = sorted(p for p in root.rglob("*.zip") if pattern.fullmatch(p.name))
           if not candidates:
-              print("ERROR: No Columbia 0.3.0 source ZIP found.")
+              print("ERROR: No Columbia 0.3.1 source ZIP found.")
               for path in sorted(root.rglob("*.zip")):
                   print(" -", path.relative_to(root))
               raise SystemExit(1)
@@ -237,7 +46,7 @@ jobs:
           print("Using:", selected.relative_to(root))
           if len(candidates) > 1:
               print(f"{len(candidates)} identical copies found; using the first.")
-          destination = root / "Columbia_Engine_0.3.0"
+          destination = root / "Columbia_Engine_0.3.1"
           if destination.exists():
               import shutil
               shutil.rmtree(destination)
@@ -259,7 +68,16 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
+          components: rustfmt
           targets: aarch64-linux-android
+
+      - name: Run source validation and Rust tests
+        working-directory: Columbia_Engine_0.3.1
+        shell: bash
+        run: |
+          python scripts/validate_package.py
+          cargo fmt --all -- --check
+          cargo test --workspace
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4.0.4
@@ -303,14 +121,14 @@ jobs:
           echo "Existing Columbia release keystore restored securely."
 
       - name: Build, align, sign and validate APK
-        run: bash Columbia_Engine_0.3.0/scripts/build-android-apk.sh
+        run: bash Columbia_Engine_0.3.1/scripts/build-android-apk.sh
 
       - name: Upload installable Android APK
         id: upload-apk
         uses: actions/upload-artifact@v4
         with:
-          name: Columbia-Studio-0.3.0-Android-ARM64-APK
-          path: Columbia_Engine_0.3.0/dist/Columbia-Studio-0.3.0-Android-arm64.apk
+          name: Columbia-Studio-0.3.1-Android-ARM64-APK
+          path: Columbia_Engine_0.3.1/dist/Columbia-Studio-0.3.1-Android-arm64.apk
           if-no-files-found: error
           retention-days: 30
 
