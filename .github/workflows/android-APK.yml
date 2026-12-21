@@ -1,16 +1,16 @@
-name: Columbia Engine 0.3.3 Android ARM64 Release
-run-name: Columbia 0.3.3 Android APK • ${{ github.event_name }} • ${{ github.ref_name }}
+name: Columbia Engine 0.3.4 Android ARM64 Release
+run-name: Columbia 0.3.4 Android APK • ${{ github.event_name }} • ${{ github.ref_name }}
 
 on:
   workflow_dispatch:
   push:
     paths:
       - '.github/workflows/android-APK.yml'
-      - 'Columbia_Engine_0.3.3_GitHub_Source*.zip'
+      - 'Columbia_Engine_0.3.4_GitHub_Source*.zip'
   pull_request:
     paths:
       - '.github/workflows/android-APK.yml'
-      - 'Columbia_Engine_0.3.3_GitHub_Source*.zip'
+      - 'Columbia_Engine_0.3.4_GitHub_Source*.zip'
 
 permissions:
   contents: read
@@ -27,7 +27,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          echo 'COLUMBIA_032_WORKFLOW_REVISION=2026-12-21-MOBILE-EDITOR-RESTORATION-R1'
+          echo 'COLUMBIA_034_WORKFLOW_REVISION=2026-12-21-STUDIO-RESTORATION-ENGINE-FOUNDATION-R1'
           echo "Repository: $GITHUB_REPOSITORY"
           echo "Branch/ref: $GITHUB_REF"
           echo "Commit: $GITHUB_SHA"
@@ -41,7 +41,7 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Locate, verify and extract exactly one Columbia 0.3.3 source archive
+      - name: Locate, verify and extract exactly one Columbia 0.3.4 source archive
         shell: bash
         run: |
           set -euo pipefail
@@ -52,13 +52,13 @@ jobs:
           pattern = re.compile(r"^Columbia_Engine_0\.3\.3_GitHub_Source(?:_[A-Za-z0-9_-]+)?(?:\(\d+\))?\.zip$", re.IGNORECASE)
           candidates = sorted(p for p in root.rglob("*.zip") if pattern.fullmatch(p.name))
           if len(candidates) != 1:
-              print("ERROR: Expected exactly one Columbia 0.3.3 source ZIP; found:")
+              print("ERROR: Expected exactly one Columbia 0.3.4 source ZIP; found:")
               for p in candidates: print(" -", p.relative_to(root), hashlib.sha256(p.read_bytes()).hexdigest())
               raise SystemExit(1)
           selected = candidates[0]
           print("SOURCE_ARCHIVE:", selected.relative_to(root))
           print("SOURCE_SHA256:", hashlib.sha256(selected.read_bytes()).hexdigest())
-          destination = root / "Columbia_Engine_0.3.3"
+          destination = root / "Columbia_Engine_0.3.4"
           if destination.exists(): shutil.rmtree(destination)
           with zipfile.ZipFile(selected) as archive:
               bad = archive.testzip()
@@ -74,7 +74,7 @@ jobs:
           PY
 
       - name: Verify cargo-apk2 manifest-generation configuration
-        working-directory: Columbia_Engine_0.3.3
+        working-directory: Columbia_Engine_0.3.4
         shell: bash
         run: |
           set -euo pipefail
@@ -103,7 +103,7 @@ jobs:
           targets: aarch64-linux-android
 
       - name: Format, validate and test Columbia source
-        working-directory: Columbia_Engine_0.3.3
+        working-directory: Columbia_Engine_0.3.4
         shell: bash
         run: |
           set -euo pipefail
@@ -152,7 +152,7 @@ jobs:
           echo "SIGNING_KEY_RESTORE=PASS"
 
       - name: Build and inspect final Android APK
-        working-directory: Columbia_Engine_0.3.3
+        working-directory: Columbia_Engine_0.3.4
         shell: bash
         run: |
           set -euo pipefail
@@ -163,8 +163,8 @@ jobs:
         id: upload_apk
         uses: actions/upload-artifact@v4
         with:
-          name: Columbia-Studio-0.3.3-Android-ARM64-Installable-APK
-          path: Columbia_Engine_0.3.3/dist/Columbia-Studio-0.3.3-Android-arm64.apk
+          name: Columbia-Studio-0.3.4-Android-ARM64-Installable-APK
+          path: Columbia_Engine_0.3.4/dist/Columbia-Studio-0.3.4-Android-arm64.apk
           if-no-files-found: error
           retention-days: 30
 
@@ -184,4 +184,4 @@ jobs:
             echo '- Required native ABI: arm64-v8a.'
             echo "- [Download APK artifact]($APK_ARTIFACT_URL)"
           } >> "$GITHUB_STEP_SUMMARY"
-          echo "COLUMBIA_032_APK_ARTIFACT=$APK_ARTIFACT_URL"
+          echo "COLUMBIA_034_APK_ARTIFACT=$APK_ARTIFACT_URL"
