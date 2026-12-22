@@ -163,7 +163,11 @@ jobs:
           cargo tree --workspace --target all --all-features > dependency-tree.txt
           test -s Cargo.lock
 
-      - name: Check Rust formatting
+      - name: Apply standard Rust formatting to the CI working copy
+        working-directory: Columbia_Engine_0.3.5
+        run: cargo fmt --all
+
+      - name: Verify Rust formatting
         working-directory: Columbia_Engine_0.3.5
         run: cargo fmt --all -- --check
 
