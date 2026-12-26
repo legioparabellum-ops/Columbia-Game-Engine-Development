@@ -27,8 +27,8 @@ jobs:
           python - <<'PY_CHECK'
           from pathlib import Path
           import hashlib
-          archive = Path("Columbia_Engine_0.3.5_Run164_Clippy_Fix.zip")
-          expected = "23997284b6ba96711b69634ba39e5db058caa5f481eecedf00b4b93d046891dc"
+          archive = Path("Columbia_Engine_0.3.5_Run165_Android_JNI_Fixes.zip")
+          expected = "401a6896e76f9122496f6d7450d60a4ef8e952e9ad98f6d6a8f4df429314392a"
           if not archive.is_file():
               raise SystemExit(f"Required source archive is missing from repository root: {archive}")
           actual = hashlib.sha256(archive.read_bytes()).hexdigest()
@@ -40,7 +40,7 @@ jobs:
       - name: Extract source package
         shell: bash
         run: |
-          python -c "import zipfile; zipfile.ZipFile('Columbia_Engine_0.3.5_Run164_Clippy_Fix.zip').extractall('.')"
+          python -c "import zipfile; zipfile.ZipFile('Columbia_Engine_0.3.5_Run165_Android_JNI_Fixes.zip').extractall('.')"
           test -f Columbia_Engine_0.3.5/Cargo.toml
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -95,8 +95,8 @@ jobs:
           python - <<'PY_CHECK'
           from pathlib import Path
           import hashlib
-          archive = Path("Columbia_Engine_0.3.5_Run164_Clippy_Fix.zip")
-          expected = "23997284b6ba96711b69634ba39e5db058caa5f481eecedf00b4b93d046891dc"
+          archive = Path("Columbia_Engine_0.3.5_Run165_Android_JNI_Fixes.zip")
+          expected = "401a6896e76f9122496f6d7450d60a4ef8e952e9ad98f6d6a8f4df429314392a"
           if not archive.is_file():
               raise SystemExit(f"Required source archive is missing from repository root: {archive}")
           actual = hashlib.sha256(archive.read_bytes()).hexdigest()
@@ -107,7 +107,7 @@ jobs:
           PY_CHECK
       - name: Extract source package
         run: |
-          python -c "import zipfile; zipfile.ZipFile('Columbia_Engine_0.3.5_Run164_Clippy_Fix.zip').extractall('.')"
+          python -c "import zipfile; zipfile.ZipFile('Columbia_Engine_0.3.5_Run165_Android_JNI_Fixes.zip').extractall('.')"
           test -f Columbia_Engine_0.3.5/scripts/build-android-apk.sh
       - uses: actions/setup-java@v4
         with:
