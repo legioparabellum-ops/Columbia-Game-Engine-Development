@@ -27,8 +27,8 @@ jobs:
           python - <<'PY_CHECK'
           from pathlib import Path
           import hashlib
-          archive = Path("Columbia_Engine_0.3.5_Run163_Clippy_Fixes.zip")
-          expected = "5a5a1fe6c4336bac1e34cc4a99f87ff9bfbf5a7a9cf24a9545f0c44ea8ebc706"
+          archive = Path("Columbia_Engine_0.3.5_Run164_Clippy_Fix.zip")
+          expected = "23997284b6ba96711b69634ba39e5db058caa5f481eecedf00b4b93d046891dc"
           if not archive.is_file():
               raise SystemExit(f"Required source archive is missing from repository root: {archive}")
           actual = hashlib.sha256(archive.read_bytes()).hexdigest()
@@ -40,7 +40,7 @@ jobs:
       - name: Extract source package
         shell: bash
         run: |
-          python -c "import zipfile; zipfile.ZipFile('Columbia_Engine_0.3.5_Run163_Clippy_Fixes.zip').extractall('.')"
+          python -c "import zipfile; zipfile.ZipFile('Columbia_Engine_0.3.5_Run164_Clippy_Fix.zip').extractall('.')"
           test -f Columbia_Engine_0.3.5/Cargo.toml
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -95,8 +95,8 @@ jobs:
           python - <<'PY_CHECK'
           from pathlib import Path
           import hashlib
-          archive = Path("Columbia_Engine_0.3.5_Run163_Clippy_Fixes.zip")
-          expected = "5a5a1fe6c4336bac1e34cc4a99f87ff9bfbf5a7a9cf24a9545f0c44ea8ebc706"
+          archive = Path("Columbia_Engine_0.3.5_Run164_Clippy_Fix.zip")
+          expected = "23997284b6ba96711b69634ba39e5db058caa5f481eecedf00b4b93d046891dc"
           if not archive.is_file():
               raise SystemExit(f"Required source archive is missing from repository root: {archive}")
           actual = hashlib.sha256(archive.read_bytes()).hexdigest()
@@ -107,7 +107,7 @@ jobs:
           PY_CHECK
       - name: Extract source package
         run: |
-          python -c "import zipfile; zipfile.ZipFile('Columbia_Engine_0.3.5_Run163_Clippy_Fixes.zip').extractall('.')"
+          python -c "import zipfile; zipfile.ZipFile('Columbia_Engine_0.3.5_Run164_Clippy_Fix.zip').extractall('.')"
           test -f Columbia_Engine_0.3.5/scripts/build-android-apk.sh
       - uses: actions/setup-java@v4
         with:
