@@ -1,4 +1,4 @@
-name: Columbia 0.3.5 CAIAS & Studio Repair CI and Android APK
+name: Project Columbia 0.3.5 CI and Android APK
 
 on:
   push:
@@ -27,8 +27,8 @@ jobs:
           python - <<'PY_CHECK'
           from pathlib import Path
           import hashlib
-          archive = Path("Columbia_Engine_0.3.5_CAIAS_Studio_Repair.zip")
-          expected = "f20ef94024732ccd75dcfd583905fd2addf76a3c573bb50a8cd1a32bc9cbcb4d"
+          archive = Path("Columbia_Engine_0.3.5_GitHub_Source.zip")
+          expected = "28d2f12b3737c7137a152c1aa63fa4a3c349dd42fa5354e3f04c4ec6b6410991"
           if not archive.is_file():
               raise SystemExit(f"Required source archive is missing from repository root: {archive}")
           actual = hashlib.sha256(archive.read_bytes()).hexdigest()
@@ -40,7 +40,7 @@ jobs:
       - name: Extract source package
         shell: bash
         run: |
-          python -c "import zipfile; zipfile.ZipFile('Columbia_Engine_0.3.5_CAIAS_Studio_Repair.zip').extractall('.')"
+          python -c "import zipfile; zipfile.ZipFile('Columbia_Engine_0.3.5_GitHub_Source.zip').extractall('.')"
           test -f Columbia_Engine_0.3.5/Cargo.toml
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -95,8 +95,8 @@ jobs:
           python - <<'PY_CHECK'
           from pathlib import Path
           import hashlib
-          archive = Path("Columbia_Engine_0.3.5_CAIAS_Studio_Repair.zip")
-          expected = "f20ef94024732ccd75dcfd583905fd2addf76a3c573bb50a8cd1a32bc9cbcb4d"
+          archive = Path("Columbia_Engine_0.3.5_GitHub_Source.zip")
+          expected = "28d2f12b3737c7137a152c1aa63fa4a3c349dd42fa5354e3f04c4ec6b6410991"
           if not archive.is_file():
               raise SystemExit(f"Required source archive is missing from repository root: {archive}")
           actual = hashlib.sha256(archive.read_bytes()).hexdigest()
@@ -107,7 +107,7 @@ jobs:
           PY_CHECK
       - name: Extract source package
         run: |
-          python -c "import zipfile; zipfile.ZipFile('Columbia_Engine_0.3.5_CAIAS_Studio_Repair.zip').extractall('.')"
+          python -c "import zipfile; zipfile.ZipFile('Columbia_Engine_0.3.5_GitHub_Source.zip').extractall('.')"
           test -f Columbia_Engine_0.3.5/scripts/build-android-apk.sh
       - uses: actions/setup-java@v4
         with:
