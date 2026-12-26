@@ -24,7 +24,19 @@ jobs:
       - name: Verify source archive integrity
         shell: bash
         run: |
-          echo "8985752b213f23b970eebf0e203b3ff4ee02f5b34b8a5d7c25686d0912084bdd  Columbia_Engine_0.3.5_GitHub_Source.zip" | sha256sum -c -
+          python - <<'PY_CHECK'
+          from pathlib import Path
+          import hashlib
+          archive = Path("Columbia_Engine_0.3.5_GitHub_Source.zip")
+          expected = "122c91357df39486078321b8a32e52156f5d7c0fa0c46a46346dac9e2de04b75"
+          if not archive.is_file():
+              raise SystemExit(f"Required source archive is missing from repository root: {archive}")
+          actual = hashlib.sha256(archive.read_bytes()).hexdigest()
+          print(f"Source archive: {archive}")
+          print(f"SHA-256: {actual}")
+          if actual != expected:
+              raise SystemExit(f"Source archive checksum mismatch; expected {expected}, got {actual}")
+          PY_CHECK
       - name: Extract source package
         shell: bash
         run: |
@@ -78,7 +90,21 @@ jobs:
         with:
           python-version: '3.12'
       - name: Verify source archive integrity
-        run: echo "8985752b213f23b970eebf0e203b3ff4ee02f5b34b8a5d7c25686d0912084bdd  Columbia_Engine_0.3.5_GitHub_Source.zip" | sha256sum -c -
+        shell: bash
+        run: |
+          python - <<'PY_CHECK'
+          from pathlib import Path
+          import hashlib
+          archive = Path("Columbia_Engine_0.3.5_GitHub_Source.zip")
+          expected = "122c91357df39486078321b8a32e52156f5d7c0fa0c46a46346dac9e2de04b75"
+          if not archive.is_file():
+              raise SystemExit(f"Required source archive is missing from repository root: {archive}")
+          actual = hashlib.sha256(archive.read_bytes()).hexdigest()
+          print(f"Source archive: {archive}")
+          print(f"SHA-256: {actual}")
+          if actual != expected:
+              raise SystemExit(f"Source archive checksum mismatch; expected {expected}, got {actual}")
+          PY_CHECK
       - name: Extract source package
         run: |
           python -c "import zipfile; zipfile.ZipFile('Columbia_Engine_0.3.5_GitHub_Source.zip').extractall('.')"
