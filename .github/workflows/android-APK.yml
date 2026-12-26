@@ -28,7 +28,7 @@ jobs:
           from pathlib import Path
           import hashlib
           archive = Path("Columbia_Engine_0.3.5_GitHub_Source.zip")
-          expected = "e6657fd76d1b5566fce53697f18d40b429be6cc4f1ebb4afb9e9979793244edb"
+          expected = "2f4a8c786c9565f33c278d4d84c539ab907c374102865745f881a47d6c8ad8ea"
           if not archive.is_file():
               raise SystemExit(f"Required source archive is missing from repository root: {archive}")
           actual = hashlib.sha256(archive.read_bytes()).hexdigest()
@@ -96,7 +96,7 @@ jobs:
           from pathlib import Path
           import hashlib
           archive = Path("Columbia_Engine_0.3.5_GitHub_Source.zip")
-          expected = "e6657fd76d1b5566fce53697f18d40b429be6cc4f1ebb4afb9e9979793244edb"
+          expected = "2f4a8c786c9565f33c278d4d84c539ab907c374102865745f881a47d6c8ad8ea"
           if not archive.is_file():
               raise SystemExit(f"Required source archive is missing from repository root: {archive}")
           actual = hashlib.sha256(archive.read_bytes()).hexdigest()
