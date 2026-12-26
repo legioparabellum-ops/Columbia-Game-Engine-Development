@@ -1,4 +1,4 @@
-name: Columbia 0.3.5 Batch 7-8 CI and Android APK
+name: Columbia 0.3.5 CAIAS & Studio Repair CI and Android APK
 
 on:
   push:
@@ -27,8 +27,8 @@ jobs:
           python - <<'PY_CHECK'
           from pathlib import Path
           import hashlib
-          archive = Path("Columbia_Engine_0.3.5_Run165_Android_JNI_Fixes.zip")
-          expected = "401a6896e76f9122496f6d7450d60a4ef8e952e9ad98f6d6a8f4df429314392a"
+          archive = Path("Columbia_Engine_0.3.5_CAIAS_Studio_Repair.zip")
+          expected = "f20ef94024732ccd75dcfd583905fd2addf76a3c573bb50a8cd1a32bc9cbcb4d"
           if not archive.is_file():
               raise SystemExit(f"Required source archive is missing from repository root: {archive}")
           actual = hashlib.sha256(archive.read_bytes()).hexdigest()
@@ -40,7 +40,7 @@ jobs:
       - name: Extract source package
         shell: bash
         run: |
-          python -c "import zipfile; zipfile.ZipFile('Columbia_Engine_0.3.5_Run165_Android_JNI_Fixes.zip').extractall('.')"
+          python -c "import zipfile; zipfile.ZipFile('Columbia_Engine_0.3.5_CAIAS_Studio_Repair.zip').extractall('.')"
           test -f Columbia_Engine_0.3.5/Cargo.toml
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -73,7 +73,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Columbia-0.3.5-Rust-Evidence-${{ matrix.os }}
+          name: Columbia-0.3.5-CAIAS-Repair-Rust-Evidence-${{ matrix.os }}
           path: |
             Columbia_Engine_0.3.5/Cargo.lock
             Columbia_Engine_0.3.5/dependency-tree.txt
@@ -95,8 +95,8 @@ jobs:
           python - <<'PY_CHECK'
           from pathlib import Path
           import hashlib
-          archive = Path("Columbia_Engine_0.3.5_Run165_Android_JNI_Fixes.zip")
-          expected = "401a6896e76f9122496f6d7450d60a4ef8e952e9ad98f6d6a8f4df429314392a"
+          archive = Path("Columbia_Engine_0.3.5_CAIAS_Studio_Repair.zip")
+          expected = "f20ef94024732ccd75dcfd583905fd2addf76a3c573bb50a8cd1a32bc9cbcb4d"
           if not archive.is_file():
               raise SystemExit(f"Required source archive is missing from repository root: {archive}")
           actual = hashlib.sha256(archive.read_bytes()).hexdigest()
@@ -107,7 +107,7 @@ jobs:
           PY_CHECK
       - name: Extract source package
         run: |
-          python -c "import zipfile; zipfile.ZipFile('Columbia_Engine_0.3.5_Run165_Android_JNI_Fixes.zip').extractall('.')"
+          python -c "import zipfile; zipfile.ZipFile('Columbia_Engine_0.3.5_CAIAS_Studio_Repair.zip').extractall('.')"
           test -f Columbia_Engine_0.3.5/scripts/build-android-apk.sh
       - uses: actions/setup-java@v4
         with:
@@ -177,14 +177,14 @@ jobs:
       - name: Upload installable APK
         uses: actions/upload-artifact@v4
         with:
-          name: Columbia-Studio-0.3.5-Android-ARM64-APK
+          name: Columbia-Studio-0.3.5-CAIAS-Repair-Android-ARM64-APK
           path: Columbia_Engine_0.3.5/dist/Columbia-Studio-0.3.5-Android-arm64.apk
           if-no-files-found: error
       - name: Upload Android diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Columbia-0.3.5-Android-Diagnostics
+          name: Columbia-0.3.5-CAIAS-Repair-Android-Diagnostics
           path: |
             Columbia_Engine_0.3.5/dist/apk-badging.txt
             Columbia_Engine_0.3.5/dist/AndroidManifest-tree.txt
