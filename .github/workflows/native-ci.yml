@@ -1,4 +1,4 @@
-name: Project Columbia 0.3.5 CI and Android APK
+name: Project Columbia 0.3.5 CI, Linux Desktop and Android APK
 
 on:
   push:
@@ -79,7 +79,6 @@ jobs:
             Columbia_Engine_0.3.5/dependency-tree.txt
             Columbia_Engine_0.3.5/cargo-metadata.json
           if-no-files-found: warn
-
 
   linux-desktop:
     name: Linux x86_64 desktop
@@ -202,8 +201,6 @@ jobs:
           chmod 600 "$KEYSTORE_PATH"
           echo "CARGO_APK_RELEASE_KEYSTORE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
           echo "CARGO_APK_RELEASE_KEYSTORE_PASSWORD=$COLUMBIA_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
-          # cargo-apk2 requires an explicit release signing profile in package metadata.
-          # Inject it only into this ephemeral CI checkout; never commit the password.
           RELEASE_MANIFEST="Columbia_Engine_0.3.5/crates/columbia-app/Cargo.toml"
           test -f "$RELEASE_MANIFEST"
           KEYSTORE_PATH="$KEYSTORE_PATH" COLUMBIA_KEYSTORE_PASSWORD="$COLUMBIA_KEYSTORE_PASSWORD" python3 - <<'PY_SIGNING'
