@@ -28,7 +28,7 @@ jobs:
           from pathlib import Path
           import hashlib
           archive = Path("Columbia_Engine_0.3.5_GitHub_Source.zip")
-          expected = "1dc6f4857015808480f36cd8f04cd58626f81f2fd95a5ce5edfcb27afa876669"
+          expected = "e85f7705cf70c99731170a7f8350c8fe71842661dd4c807dbf39fe9911ce4865"
           if not archive.is_file():
               raise SystemExit(f"Required source archive is missing from repository root: {archive}")
           actual = hashlib.sha256(archive.read_bytes()).hexdigest()
@@ -80,6 +80,7 @@ jobs:
             Columbia_Engine_0.3.5/cargo-metadata.json
           if-no-files-found: warn
 
+
   linux-desktop:
     name: Linux x86_64 desktop
     needs: rust-validation
@@ -96,7 +97,7 @@ jobs:
           from pathlib import Path
           import hashlib
           archive = Path("Columbia_Engine_0.3.5_GitHub_Source.zip")
-          expected = "ad7d1c27ce5f763038bc78f231c9db3c10676a8d56a7ad71107468f680636bf7"
+          expected = "e85f7705cf70c99731170a7f8350c8fe71842661dd4c807dbf39fe9911ce4865"
           if not archive.is_file():
               raise SystemExit(f"Required source archive is missing from repository root: {archive}")
           actual = hashlib.sha256(archive.read_bytes()).hexdigest()
@@ -142,7 +143,7 @@ jobs:
           from pathlib import Path
           import hashlib
           archive = Path("Columbia_Engine_0.3.5_GitHub_Source.zip")
-          expected = "ad7d1c27ce5f763038bc78f231c9db3c10676a8d56a7ad71107468f680636bf7"
+          expected = "e85f7705cf70c99731170a7f8350c8fe71842661dd4c807dbf39fe9911ce4865"
           if not archive.is_file():
               raise SystemExit(f"Required source archive is missing from repository root: {archive}")
           actual = hashlib.sha256(archive.read_bytes()).hexdigest()
@@ -201,6 +202,8 @@ jobs:
           chmod 600 "$KEYSTORE_PATH"
           echo "CARGO_APK_RELEASE_KEYSTORE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
           echo "CARGO_APK_RELEASE_KEYSTORE_PASSWORD=$COLUMBIA_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          # cargo-apk2 requires an explicit release signing profile in package metadata.
+          # Inject it only into this ephemeral CI checkout; never commit the password.
           RELEASE_MANIFEST="Columbia_Engine_0.3.5/crates/columbia-app/Cargo.toml"
           test -f "$RELEASE_MANIFEST"
           KEYSTORE_PATH="$KEYSTORE_PATH" COLUMBIA_KEYSTORE_PASSWORD="$COLUMBIA_KEYSTORE_PASSWORD" python3 - <<'PY_SIGNING'
