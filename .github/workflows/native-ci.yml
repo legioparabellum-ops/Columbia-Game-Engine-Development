@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+env:
+  SOURCE_ARCHIVE: Columbia_Engine_0.3.5_GitHub_Source.zip
+  SOURCE_SHA256: c208a150a86437a5b198aa5ce3bd0f4bcd58fc318e1d668eca4435f9e79cc8e3
+
 jobs:
   rust-validation:
     name: Rust validation - ${{ matrix.os }}
@@ -27,10 +31,11 @@ jobs:
           python - <<'PY_CHECK'
           from pathlib import Path
           import hashlib
-          archive = Path("Columbia_Engine_0.3.5_GitHub_Source.zip")
-          expected = "e85f7705cf70c99731170a7f8350c8fe71842661dd4c807dbf39fe9911ce4865"
+          import os
+          archive = Path(os.environ["SOURCE_ARCHIVE"])
+          expected = os.environ["SOURCE_SHA256"]
           if not archive.is_file():
-              raise SystemExit(f"Required source archive is missing from repository root: {archive}")
+              raise SystemExit(f"Required source archive is missing: {archive}")
           actual = hashlib.sha256(archive.read_bytes()).hexdigest()
           print(f"Source archive: {archive}")
           print(f"SHA-256: {actual}")
@@ -73,13 +78,12 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Columbia-0.3.5-CAIAS-Repair-Rust-Evidence-${{ matrix.os }}
+          name: Columbia-0.3.5-Rust-Evidence-${{ matrix.os }}
           path: |
             Columbia_Engine_0.3.5/Cargo.lock
             Columbia_Engine_0.3.5/dependency-tree.txt
             Columbia_Engine_0.3.5/cargo-metadata.json
           if-no-files-found: warn
-
 
   linux-desktop:
     name: Linux x86_64 desktop
@@ -96,10 +100,11 @@ jobs:
           python - <<'PY_CHECK'
           from pathlib import Path
           import hashlib
-          archive = Path("Columbia_Engine_0.3.5_GitHub_Source.zip")
-          expected = "e85f7705cf70c99731170a7f8350c8fe71842661dd4c807dbf39fe9911ce4865"
+          import os
+          archive = Path(os.environ["SOURCE_ARCHIVE"])
+          expected = os.environ["SOURCE_SHA256"]
           if not archive.is_file():
-              raise SystemExit(f"Required source archive is missing from repository root: {archive}")
+              raise SystemExit(f"Required source archive is missing: {archive}")
           actual = hashlib.sha256(archive.read_bytes()).hexdigest()
           print(f"Source archive: {archive}")
           print(f"SHA-256: {actual}")
@@ -142,10 +147,11 @@ jobs:
           python - <<'PY_CHECK'
           from pathlib import Path
           import hashlib
-          archive = Path("Columbia_Engine_0.3.5_GitHub_Source.zip")
-          expected = "e85f7705cf70c99731170a7f8350c8fe71842661dd4c807dbf39fe9911ce4865"
+          import os
+          archive = Path(os.environ["SOURCE_ARCHIVE"])
+          expected = os.environ["SOURCE_SHA256"]
           if not archive.is_file():
-              raise SystemExit(f"Required source archive is missing from repository root: {archive}")
+              raise SystemExit(f"Required source archive is missing: {archive}")
           actual = hashlib.sha256(archive.read_bytes()).hexdigest()
           print(f"Source archive: {archive}")
           print(f"SHA-256: {actual}")
@@ -202,8 +208,6 @@ jobs:
           chmod 600 "$KEYSTORE_PATH"
           echo "CARGO_APK_RELEASE_KEYSTORE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
           echo "CARGO_APK_RELEASE_KEYSTORE_PASSWORD=$COLUMBIA_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
-          # cargo-apk2 requires an explicit release signing profile in package metadata.
-          # Inject it only into this ephemeral CI checkout; never commit the password.
           RELEASE_MANIFEST="Columbia_Engine_0.3.5/crates/columbia-app/Cargo.toml"
           test -f "$RELEASE_MANIFEST"
           KEYSTORE_PATH="$KEYSTORE_PATH" COLUMBIA_KEYSTORE_PASSWORD="$COLUMBIA_KEYSTORE_PASSWORD" python3 - <<'PY_SIGNING'
@@ -224,14 +228,14 @@ jobs:
       - name: Upload installable APK
         uses: actions/upload-artifact@v4
         with:
-          name: Columbia-Studio-0.3.5-CAIAS-Repair-Android-ARM64-APK
+          name: Columbia-Studio-0.3.5-Android-ARM64-APK
           path: Columbia_Engine_0.3.5/dist/Columbia-Studio-0.3.5-Android-arm64.apk
           if-no-files-found: error
       - name: Upload Android diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Columbia-0.3.5-CAIAS-Repair-Android-Diagnostics
+          name: Columbia-0.3.5-Android-Diagnostics
           path: |
             Columbia_Engine_0.3.5/dist/apk-badging.txt
             Columbia_Engine_0.3.5/dist/AndroidManifest-tree.txt
