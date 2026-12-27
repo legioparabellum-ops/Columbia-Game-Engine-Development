@@ -1,1 +1,241 @@
+name: Project Columbia 0.3.5 CI and Android APK
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rust-validation:
+    name: Rust validation - ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify source archive integrity
+        shell: bash
+        run: |
+          python - <<'PY_CHECK'
+          from pathlib import Path
+          import hashlib
+          archive = Path("Columbia_Engine_0.3.5_GitHub_Source.zip")
+          expected = "ad7d1c27ce5f763038bc78f231c9db3c10676a8d56a7ad71107468f680636bf7"
+          if not archive.is_file():
+              raise SystemExit(f"Required source archive is missing from repository root: {archive}")
+          actual = hashlib.sha256(archive.read_bytes()).hexdigest()
+          print(f"Source archive: {archive}")
+          print(f"SHA-256: {actual}")
+          if actual != expected:
+              raise SystemExit(f"Source archive checksum mismatch; expected {expected}, got {actual}")
+          PY_CHECK
+      - name: Extract source package
+        shell: bash
+        run: |
+          python -c "import zipfile; zipfile.ZipFile('Columbia_Engine_0.3.5_GitHub_Source.zip').extractall('.')"
+          test -f Columbia_Engine_0.3.5/Cargo.toml
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Structural package validation
+        working-directory: Columbia_Engine_0.3.5
+        run: python scripts/validate_package.py
+      - name: Resolve dependencies and record graph
+        working-directory: Columbia_Engine_0.3.5
+        shell: bash
+        run: |
+          cargo generate-lockfile
+          cargo tree --workspace --target all --all-features > dependency-tree.txt
+          cargo metadata --locked --format-version 1 > cargo-metadata.json
+      - name: Format Rust workspace
+        working-directory: Columbia_Engine_0.3.5
+        run: |
+          cargo fmt --all
+          cargo fmt --all -- --check
+      - name: Compile workspace
+        working-directory: Columbia_Engine_0.3.5
+        run: cargo check --workspace --locked
+      - name: Run Rust tests
+        working-directory: Columbia_Engine_0.3.5
+        run: cargo test --workspace --locked
+      - name: Run Clippy
+        working-directory: Columbia_Engine_0.3.5
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Upload dependency and diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Columbia-0.3.5-CAIAS-Repair-Rust-Evidence-${{ matrix.os }}
+          path: |
+            Columbia_Engine_0.3.5/Cargo.lock
+            Columbia_Engine_0.3.5/dependency-tree.txt
+            Columbia_Engine_0.3.5/cargo-metadata.json
+          if-no-files-found: warn
+
+
+  linux-desktop:
+    name: Linux x86_64 desktop
+    needs: rust-validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify source archive integrity
+        shell: bash
+        run: |
+          python - <<'PY_CHECK'
+          from pathlib import Path
+          import hashlib
+          archive = Path("Columbia_Engine_0.3.5_GitHub_Source.zip")
+          expected = "ad7d1c27ce5f763038bc78f231c9db3c10676a8d56a7ad71107468f680636bf7"
+          if not archive.is_file():
+              raise SystemExit(f"Required source archive is missing from repository root: {archive}")
+          actual = hashlib.sha256(archive.read_bytes()).hexdigest()
+          print(f"Source archive: {archive}")
+          print(f"SHA-256: {actual}")
+          if actual != expected:
+              raise SystemExit(f"Source archive checksum mismatch; expected {expected}, got {actual}")
+          PY_CHECK
+      - name: Extract source package
+        run: |
+          python -c "import zipfile; zipfile.ZipFile('Columbia_Engine_0.3.5_GitHub_Source.zip').extractall('.')"
+          test -f Columbia_Engine_0.3.5/scripts/build-linux.sh
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libx11-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev libxkbcommon-dev libwayland-dev libvulkan-dev
+      - name: Build portable Linux x86_64 package
+        working-directory: Columbia_Engine_0.3.5
+        run: bash scripts/build-linux.sh
+      - name: Upload Linux desktop package
+        uses: actions/upload-artifact@v4
+        with:
+          name: Columbia-Studio-0.3.5-Linux-x86_64
+          path: |
+            Columbia_Engine_0.3.5/dist/Columbia-Studio-0.3.5-Linux-x86_64.tar.gz
+            Columbia_Engine_0.3.5/dist/Columbia-Studio-0.3.5-Linux-x86_64.tar.gz.sha256
+          if-no-files-found: error
+
+  android-apk:
+    name: Android ARM64 APK
+    needs: rust-validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify source archive integrity
+        shell: bash
+        run: |
+          python - <<'PY_CHECK'
+          from pathlib import Path
+          import hashlib
+          archive = Path("Columbia_Engine_0.3.5_GitHub_Source.zip")
+          expected = "ad7d1c27ce5f763038bc78f231c9db3c10676a8d56a7ad71107468f680636bf7"
+          if not archive.is_file():
+              raise SystemExit(f"Required source archive is missing from repository root: {archive}")
+          actual = hashlib.sha256(archive.read_bytes()).hexdigest()
+          print(f"Source archive: {archive}")
+          print(f"SHA-256: {actual}")
+          if actual != expected:
+              raise SystemExit(f"Source archive checksum mismatch; expected {expected}, got {actual}")
+          PY_CHECK
+      - name: Extract source package
+        run: |
+          python -c "import zipfile; zipfile.ZipFile('Columbia_Engine_0.3.5_GitHub_Source.zip').extractall('.')"
+          test -f Columbia_Engine_0.3.5/scripts/build-android-apk.sh
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+          components: rustfmt
+      - name: Generate locked Android dependency graph
+        working-directory: Columbia_Engine_0.3.5
+        run: cargo generate-lockfile
+      - uses: android-actions/setup-android@v4.0.4
+        with:
+          packages: 'platform-tools'
+      - name: Install Android SDK platform, build tools and NDK
+        shell: bash
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;36.0.0" "ndk;27.2.12479018"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          echo "$ANDROID_HOME/build-tools/36.0.0" >> "$GITHUB_PATH"
+      - name: Install cargo-apk2
+        run: cargo install --locked cargo-apk2@1.5.0
+      - name: Restore existing Columbia release keystore
+        shell: bash
+        env:
+          COLUMBIA_KEYSTORE_BASE64: ${{ secrets.COLUMBIA_KEYSTORE_BASE64 }}
+          COLUMBIA_KEYSTORE_PASSWORD: ${{ secrets.COLUMBIA_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${COLUMBIA_KEYSTORE_BASE64:-}" ]]; then
+            echo "ERROR: GitHub Secret COLUMBIA_KEYSTORE_BASE64 is missing or unavailable to this job." >&2
+            exit 1
+          fi
+          if [[ -z "${COLUMBIA_KEYSTORE_PASSWORD:-}" ]]; then
+            echo "ERROR: GitHub Secret COLUMBIA_KEYSTORE_PASSWORD is missing or unavailable to this job." >&2
+            exit 1
+          fi
+          SIGNING_DIR="$RUNNER_TEMP/columbia-signing"
+          mkdir -p "$SIGNING_DIR"
+          chmod 700 "$SIGNING_DIR"
+          KEYSTORE_PATH="$SIGNING_DIR/columbia-release.p12"
+          printf '%s' "$COLUMBIA_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          test -s "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+          echo "CARGO_APK_RELEASE_KEYSTORE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+          echo "CARGO_APK_RELEASE_KEYSTORE_PASSWORD=$COLUMBIA_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          # cargo-apk2 requires an explicit release signing profile in package metadata.
+          # Inject it only into this ephemeral CI checkout; never commit the password.
+          RELEASE_MANIFEST="Columbia_Engine_0.3.5/crates/columbia-app/Cargo.toml"
+          test -f "$RELEASE_MANIFEST"
+          KEYSTORE_PATH="$KEYSTORE_PATH" COLUMBIA_KEYSTORE_PASSWORD="$COLUMBIA_KEYSTORE_PASSWORD" python3 - <<'PY_SIGNING'
+          import json
+          import os
+          from pathlib import Path
+          manifest = Path("Columbia_Engine_0.3.5/crates/columbia-app/Cargo.toml")
+          with manifest.open("a", encoding="utf-8") as stream:
+              stream.write("\n[package.metadata.android.signing.release]\n")
+              stream.write("path = " + json.dumps(os.environ["KEYSTORE_PATH"]) + "\n")
+              stream.write("keystore_password = " + json.dumps(os.environ["COLUMBIA_KEYSTORE_PASSWORD"]) + "\n")
+          manifest.chmod(0o600)
+          print("Release signing profile injected into ephemeral CI manifest.")
+          PY_SIGNING
+          echo "Existing Columbia signing keystore restored securely."
+      - name: Build, align, sign and validate APK
+        run: bash Columbia_Engine_0.3.5/scripts/build-android-apk.sh
+      - name: Upload installable APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Columbia-Studio-0.3.5-CAIAS-Repair-Android-ARM64-APK
+          path: Columbia_Engine_0.3.5/dist/Columbia-Studio-0.3.5-Android-arm64.apk
+          if-no-files-found: error
+      - name: Upload Android diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Columbia-0.3.5-CAIAS-Repair-Android-Diagnostics
+          path: |
+            Columbia_Engine_0.3.5/dist/apk-badging.txt
+            Columbia_Engine_0.3.5/dist/AndroidManifest-tree.txt
+            Columbia_Engine_0.3.5/dist/release-manifest.json
+            Columbia_Engine_0.3.5/Cargo.lock
+          if-no-files-found: warn
 
